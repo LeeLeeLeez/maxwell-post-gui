@@ -330,6 +330,10 @@ def text_kw():
 ICON_B64 = {
     "cil-home":
         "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",
+    # "开口朝左的圆环" —— 专为 Winding 管理设计：环身成圆、缺口朝左（9 点方向），
+    # 线宽/圆头收笔与其余 cil-* 一致（20×20 描边风），运行时按主题色重新着色。
+    "cil-ring-left":
+        "iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAABS0lEQVR42rWVMU7DQBREZ20nDRUFSoNEBWmjtBwhHWUuQYUQNaJBokqRljNwBrgCSpOGIhKiQ0IUIX40s9baIZaQnC+NvF7PzP61/18HQDsiM34a84Wk0tiKosUsinqSDjz/JWmdcDBqwr+ilDSWNJe0kPRmLCTNJI2SDENNCUQEIAf6wBX1+DTSuDU/s1bAlqGARwtWwCVwChwaQy+2MufehpVpNMuAArgz8RU4SxZr4gR4Nvcm8VA1AI5NWFsgbz+uHjzu+9nQr+EbGETTdLsBmAITz+UtGfZ8fXAS174vdglCi5mSj3EOlMBLzLBZh7mvG7UHLpt3l81RLLdMHUczw01SrLTogptiYN5HbJQsIQRJU0kTk/IWw9iaF9Y9VfP7KptOC3svrbeXw6GJMTAHlonhEpgBo0aHVbqw48TOkvPuXwds6PoX8AuJnvo1GBqJygAAAABJRU5ErkJggg==",
     "cil-battery-alert":
         "iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAACXBIWXMAAAsTAAALEwEAmpwYAAAC32lUWHRYTUw6Y29tLmFkb2JlLnhtcAABAFVURi04AFhNTDpjb20uYWRvYmUueG1wADiNnVTRbpswFP0Vy3vZpBnbEAhYZVWXdGse2Ko2UvdqbJOgAmaYNEl/bQ/7pP3CTBLStGvTakhI9vW5557re31PTlc1F7eqBama5VUM//z6DUEuY3jjJySpR2qeX9w36vr+21Tc34pIwtNP4GTFVmVdqpaDVVlUhq1iyKVOFbPrzowh2EDa2xiedQfgR3IJRrpRwHcCJOggBMPIocGAeMFH4BIaYRJi6iFCGQmYPwS7D9pojczY1fjLLpbdxXDetjXDeLlcOkvP0c0M0yiyHC52XWQRyKyrlq9QZd71DGNlRJPXba4r0O15qhdtDGGfQlnvaSvjbNJxhC7xiteYOgT3QCn2uHrRFJvgUmBVqFJVrbFYusfWc91qM9cvUO+PHwWwSpLkuJay3KNNe37XHkeb6bpW+EoZvWiEOr+zMt917jUbNYq3uplqXfSFuuw1Adf6gvc3eSX10nw4cFBj+8fQJS5BxJbMm5KI+YR5Q7tmhGyhiZZ5tj6E+oi4Uzq01WV+9AhqW0bylr8KloJluim5TTgv+UzhuppBsL9GNtKFbmxgy+Id2iej0WWjs7ywB+bq62cwOR8FNAoC5Dp0oyFJ2KQyLa+EmoxjaC1OnksWer7MoiBFkhCKXDHIUCpkirKIu27AaUZ50PuPtVh0LdD5b1+D1MJyPMigg4FIAyKQR10PRbb7UZj5AmXh0BckGHB/6PZs35vcPkheHLJ2qqRllF6o/DRUSEWhi9J0ECFORbcSLrcsURaQru23TBe5sTVe757Btfq5WxU52DQP46J7FDEUm+JKuDPnz9zHmyLv/JdzVR3tki3M6Kxd8kadzWyWr3Yhfkm84XfHpb+tlP9Kf7YR/0f6zknMeTVTdsLiTTL4oSj4ab3wk7nVm+ww3MD7KWw3+zmuKkvd2Cn9F/nS2KNvtsEXAAACYklEQVQ4jZXUT4scVRQF8N+t6e6ZbkbtCIN2D01kCBhEgkoQFBeCK/0Kfhe/gmv3fgfdiLhR/JcsosEwKmL3VEfEaMwQKz1T9VzUq9gztGIO1OK9xzvvnnvuqYCjo6OIiEgpiYjU7/fT3t4eWCwWiqIIhA1IKaX9/f3UrXvdftM0ICLi5OTkQlmWM9ypqmo+GAxSREgpbSRcX0dZlkM8gSEq/I5LeAvf4COM8/l5nOAOqul0mroKr+ByvnSET/EkXsQ9PI6ruJhJmjX5gc9wOJ/PjyMieng7Xx7kwx/zpRXqXP1VvJwJGqRczGW8h+OiKL7vCCdZ1ie4jlO8hCJX8RPezQ+uY4x3Mvmoqqo0HA5TL288wN3pdPpHWZbbeS8hRcRp0zT3zjQ+Qq7+Pl7FbDgcfomvO8LzY1FkSVt1XSuKonM4pZQik65wDc9hhtfxV8/m+aq1jq+2trbUdW13dzeNx2O5AGVZPsDHuIk38SwmvQ1kDe7iO9yeTCYPSdYxnU5PcYjDsiz3tNMQmwhrLPChdib/LxKaTYQFnsIruLVcLucppVgPREopFUXR18q8iDfwDH7oTOlmq3vpzyznly6Sa2edy9taI57H07iNRWdKoY1hgS38mj8R0f8Xedt4ARdwC1/gRid5nGVOMHLWhPOGdGkZ4jF8jg+qqroxGAz08HPu12v4Decr2kSYspJL+Ar3d3Z2AkUP72szPNL+PTb+9zaga9U1LFNKKSKaHr7V5nWT4/9FRpv747quT2azGbQxWi6X6rp+BL5/sFqtHBwcPFz3oK7ryKPwyBiNRmd6/Dfh4OTpxWS+rQAAAABJRU5ErkJggg==",
     "cil-chart-line":
@@ -439,6 +443,12 @@ class LeftNotebook(ttk.Frame):
         self._job = None
         self._pages = []                     # 页面 frame
         self._rows = []                      # [row, ind, lab_i, lab_t, text, icon]
+        self._groups = []                    # 分组名（按 layout 指定顺序）
+        self._order = []                     # [(group, [idx, ...]), ...] 视觉顺序
+        self._grp_rows = []                  # [frame, lab] 分组标题行（收起时藏文字）
+        self._grp_cache = {}                 # 组名 -> 标题行 frame
+        self._lead_spacer = None              # 首个"无标题散项"前的细留白
+        self._groups_of = {}                 # idx -> group 名
         self.current = None
         self.on_change = None
 
@@ -470,11 +480,34 @@ class LeftNotebook(ttk.Frame):
         tk.Frame(self.menu, bg=p["border"], height=1).pack(fill="x")
 
     # ---------------------------------------------------------- 页面
-    def add(self, child, text="", icon=None, **kw):
+    def _add_group(self, name):
+        """插入一条分组标题行（小号灰字 + 下细分隔线）。
+
+        分组标题不可点击、不参与选中；收起菜单时与 tab 文字一起隐藏。
+        """
+        p = self.p
+        wrap = tk.Frame(self.menu, bg=p["menu_bg"])
+        # 顶部留白，让相邻两组之间视觉分层（收起态也保留，行距不跳动）
+        tk.Frame(wrap, bg=p["menu_bg"], height=int(9 * SCALE)).pack(fill="x")
+        lab = tk.Label(wrap, text=name, bg=p["menu_bg"], fg=p["muted"],
+                       anchor="w", bd=0, highlightthickness=0,
+                       font=(FONT_FAMILY, int(8 * SCALE), "bold"))
+        lab.pack(fill="x", padx=(int(13 * SCALE), 0))
+        rule = tk.Frame(wrap, bg=p["border"], height=1)
+        rule.pack(fill="x", padx=(int(10 * SCALE), int(10 * SCALE)),
+                  pady=(int(5 * SCALE), 0))
+        tail = tk.Frame(wrap, bg=p["menu_bg"], height=int(4 * SCALE))
+        tail.pack(fill="x")
+        # [wrap, lab, rule, tail]；收起/展开都不动 pack 顺序，只改文字
+        self._grp_rows.append([wrap, lab, rule, tail])
+        return wrap
+
+    def add(self, child, text="", icon=None, group=None, **kw):
         idx = len(self._rows)
         p = self.p
         self._pages.append(child)
         text = (text or "").strip()
+        self._groups_of[idx] = (group or "")
 
         row = tk.Frame(self.menu, bg=p["menu_bg"], height=self.row_h,
                        cursor="hand2")
@@ -554,6 +587,16 @@ class LeftNotebook(ttk.Frame):
 
     def _set_text(self, show):
         """收起 = 只把文字 Label 摘掉；图标大小/位置、行高都不变。"""
+        # 分组标题：只改文字，**完全不动 pack 顺序**（避免 before= 参照
+        # 未 packed 控件而抛错，也避免标题跑到菜单末尾）。
+        for wrap, lab, rule, tail in self._grp_rows:
+            name = lab._full_name if hasattr(lab, "_full_name") \
+                else lab.cget("text")
+            if not hasattr(lab, "_full_name"):
+                lab._full_name = name                     # 记住完整组名
+            want = name if show else ""
+            if str(lab.cget("text")) != want:
+                lab.configure(text=want)
         for row, ind, lab_i, lab_t, text, icon in self._rows:
             mapped = bool(lab_t.winfo_ismapped())
             if show and not mapped:
@@ -565,6 +608,78 @@ class LeftNotebook(ttk.Frame):
                 text=("\u2261  收起菜单") if show else "\u2261")
         except Exception:
             pass
+
+    def layout(self, order):
+        """按 order 指定的分组顺序重排菜单（在全部 add() 之后调用一次）。
+
+        order = [(组名, [页索引, ...]), ...]：组名空串 = 无标题的散项。
+        只有视觉顺序受它控制；self._pages / self._rows 的索引一律不变，
+        因此 select(idx) / on_change 等调用方逻辑完全不受影响。
+        """
+        p = self.p
+        want = []
+        used = set()
+        for gname, idxs in order:
+            for i in idxs:
+                if i in used or not (0 <= i < len(self._rows)):
+                    continue
+                used.add(i)
+                want.append((gname, i))
+        # 未被 order 覆盖的页按原顺序追加，行为可预期
+        for i in range(len(self._rows)):
+            if i not in used:
+                want.append((self._groups_of.get(i, ""), i))
+
+        # 1) 先整体摘掉，避免 pack 顺序残留
+        for row, ind, lab_i, lab_t, text, icon in self._rows:
+            row.pack_forget()
+        for row in list(self._grp_rows):
+            row[0].pack_forget()
+        if self._lead_spacer is not None:
+            self._lead_spacer.pack_forget()
+
+        # 2) 重建分组标题行（按新的组顺序与组名）
+        titles = []
+        seen = []
+        for gname, i in want:
+            if gname and gname not in seen:
+                seen.append(gname)
+                titles.append(gname)
+        self._grp_rows = []
+        self._grp_cache = {}
+        for gname in titles:
+            self._grp_cache[gname] = self._add_group(gname)
+        self._groups = titles
+
+        # 3) 按 want 顺序重新 pack（组名变化时先插标题）
+        #    若首个条目是无标题散项，先垫一条细留白，避免与顶栏贴死
+        if want and not want[0][0]:
+            if self._lead_spacer is None:
+                self._lead_spacer = tk.Frame(self.menu, bg=p["menu_bg"],
+                                             height=int(5 * SCALE))
+            self._lead_spacer.pack(fill="x")
+        cur = None
+        for gname, i in want:
+            if gname != cur:
+                cur = gname
+                if gname:
+                    self._grp_cache[gname].pack(fill="x")
+            self._rows[i][0].pack(fill="x")
+
+        self._order = want
+        self._set_text(self.opened)          # 当前收起态下文字/标题保持一致
+        self.select(self.current or 0)       # 重绘选中态（背景/图标/指示条）
+
+    def _grp_anchor(self, wrap):
+        """兼容用：返回分组标题行在 pack 顺序里的下一条。"""
+        if isinstance(wrap, (list, tuple)):
+            wrap = wrap[0]
+        kids = wrap.master.pack_slaves()
+        try:
+            i = kids.index(wrap)
+        except ValueError:
+            return None
+        return kids[i + 1] if i + 1 < len(kids) else None
 
     def _animate(self, target):
         if self._job:
@@ -591,6 +706,66 @@ class LeftNotebook(ttk.Frame):
 
 
 # ------------------------------------------------------------------ 执行器
+SOLTYPE_CN = {
+    "Magnetostatic": "静磁",
+    "EddyCurrent": "交流（涡流）",
+    "Transient": "瞬态",
+    "Electrostatic": "静电",
+    "DCConduction": "直流传导",
+    "ACConduction": "交流传导",
+    "ElectricTransient": "电瞬态",
+}
+
+
+def _parse_amount(txt):
+    """解析「数值+单位」，返回 (float, 单位或空串)。失败返回 (None, "")。"""
+    s = str(txt or "").strip().replace(" ", "")
+    if not s:
+        return None, ""
+    i = 0
+    while i < len(s) and (s[i].isdigit() or s[i] in ".+-"):
+        i += 1
+    head, unit = s[:i], s[i:]
+    try:
+        return float(head), unit
+    except Exception:
+        return None, ""
+
+
+def _soltype_label(soltype):
+    """求解类型英文名 -> 「中文（英文）」；未知类型原样显示，空串显示 -。"""
+    s = str(soltype or "").strip()
+    if not s:
+        return "-"
+    cn = SOLTYPE_CN.get(s)
+    return "%s（%s）" % (cn, s) if cn else s
+
+
+def _no_window_kwargs():
+    """Windows：让后端子进程不弹控制台窗口。
+
+    GUI（console=False 的 exe）用 subprocess 启动 **控制台版** python 时，
+    Windows 默认会给子进程新建一个控制台窗口 —— 就是点「扫描当前设计」
+    时一闪而过/常驻的那个命令行窗口。加 CREATE_NO_WINDOW 即可不建控制台，
+    再用 startupinfo(SW_HIDE) 双保险。
+
+    注意：不能用 pythonw.exe 代替 —— 它没有 stdout，GUI 依赖子进程 stdout
+    里回传的 @@JSON@@ / @@CURBAR@@ / @@LOSSBARALL@@，会直接失效。
+    stdout=PIPE 与 CREATE_NO_WINDOW 兼容，回传不受影响。
+    """
+    kw = {}
+    if os.name == "nt":
+        kw["creationflags"] = 0x08000000            # CREATE_NO_WINDOW
+        try:
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0                      # SW_HIDE
+            kw["startupinfo"] = si
+        except Exception:
+            pass
+    return kw
+
+
 class Runner:
     """后台跑子进程，输出经队列送回主线程，避免界面卡死。"""
 
@@ -634,7 +809,8 @@ class Runner:
             self.proc = subprocess.Popen(
                 argv, cwd=WORKDIR, env=self._env(),
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace", bufsize=1)
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
+                **_no_window_kwargs())   # 不弹控制台窗口
         except Exception as ex:
             self.log("!! 启动失败: %s" % ex, "err")
             self.running = False
@@ -918,19 +1094,77 @@ def mx_parse_port_blocks(text):
 def mx_parse_par_sd(path):
     """解析 Maxwell Matrix 结果文件 DV*_SOL*_PAR<矩阵ID>_V*.sd (纯文本)。
 
-    每行"含 M( 的"数据行 = 一个解点: 行首数字 = 主扫描变量值, NSI(...) = 内禀值列表。
-    矩阵键: M([i j]v) = 电感 (H); MR([i j]v) = 交流电阻 (Ω); MI([i j]v) = ω·L (Ω)。
-    返回 [{'lead': float|None, 'nsi': [..], 'M': {(i,j): v}, 'MR': {...}, 'MI': {...}}, ...]
+    ⚠ 两种格式都要认（2026-09-16 修复，此前只认 (b) -> 多绕组矩阵一律读不出来）：
+
+    (a) 真实 NxN 格式（2 个以上绕组的矩阵都是这种）：
+          行1: 306 307 308 ... 351            <- 激励 ID 清单 (N 个, 有序)
+          行2: -1.0 NSI(6.0)
+          行3: 6.5e5 M([28 28]v1 v2 ... vN²)MR([28 28]...)MI([28 28]...)
+        M([N M] 里的两个数字是**维度**，随后跟 N*M 个空格分隔的数值（行优先）。
+
+    (b) 旧逐元素格式（本机 1x1 小矩阵是这种；N=1 时与 (a) 长得一样）：
+          M([i j]value)MR([i j]value)MI([i j]value)
+        —— 此时 [1 1] 既是维度也是下标，故旧代码"看着能跑"。
+
+    返回 [{'lead': float|None, 'nsi': [..], 'ids': [..],
+           'M': {(i, j): v}, 'MR': {...}, 'MI': {...}}, ...]
+    其中 ids = 该行矩阵参与激励的 ID 顺序（仅 (a) 有；来自文件首行或 MatrixEntry）。
     """
     import re as _re2
     txt = open(path, encoding="utf-8", errors="replace").read()
+
+    # ---- 文件首行的激励 ID 清单（多绕组矩阵: "306 307 308 ..."）。单选时也可能
+    #      就是单个 ID（如 "453"）或 -1 等哨兵值 —— 只在全是正整数时采用。
+    ids = []
+    for line in txt.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if "M(" in s or "NSI(" in s or "=" in s:
+            break                    # 到了数据行，停止
+        toks = s.split()
+        if toks and all(t.lstrip("+-").isdigit() for t in toks):
+            cand = [int(t) for t in toks if int(t) > 0]
+            if cand:
+                ids = cand
+        break
+
+    def _vals_after(seg):
+        """把 "[..]" 之后的内容按空格切成浮点列表（容忍换行/多余空白）。"""
+        vs = []
+        for t in seg.replace(")", " ").replace("(", " ").split():
+            try:
+                vs.append(float(t))
+            except ValueError:
+                pass
+        return vs
+
     out = []
     for line in txt.splitlines():
         if "M(" not in line:
             continue
-        rec = {"M": {}, "MR": {}, "MI": {}, "nsi": [], "lead": None}
-        for m in _re2.finditer(r"(M|MR|MI)\(\[(\d+)\s+(\d+)\]([-+0-9.eE]+)\)", line):
-            rec[m.group(1)][(int(m.group(2)), int(m.group(3)))] = float(m.group(4))
+        rec = {"M": {}, "MR": {}, "MI": {}, "nsi": [], "lead": None,
+               "ids": list(ids)}
+        for tag in ("MR", "MI", "M"):     # 注意: 先 MR/MI 再 M, 免 "M(" 误配 "MR("
+            for m in _re2.finditer(_re2.escape(tag) + r"\(\[([^\]]*)\]", line):
+                head = m.group(1).split()
+                if len(head) < 2:
+                    continue
+                try:
+                    nr, nc = int(head[0]), int(head[1])
+                except ValueError:
+                    continue
+                # 以 ")" 为界取数值段（矩阵 dump 的值不含 ")"）
+                e = line.find(")", m.end())
+                seg = line[m.end(): e if e > m.end() else len(line)]
+                vs = _vals_after(seg)
+                if nr * nc > 1 and len(vs) >= nr * nc:
+                    # 真实格式: 维度头 + N*M 个值，行优先展开
+                    for k in range(nr * nc):
+                        rec[tag][(k // nc + 1, k % nc + 1)] = vs[k]
+                elif vs:
+                    # 逐元素格式: "[i j]v"，只有一个值
+                    rec[tag][(nr, nc)] = vs[0]
         if not rec["M"] and not rec["MR"]:
             continue
         rec["nsi"] = [float(x) for x in
@@ -1225,7 +1459,7 @@ class App:
 
         # ---- Tab 0: 总览 / 扫描（环境设置 + 扫描当前设计）
         t0 = ttk.Frame(nb.body)
-        nb.add(t0, text="总览 / 扫描", icon="cil-home")
+        nb.add(t0, text="总览 / 扫描", icon="cil-home", group="仿真后处理")
         # ---------------- 环境设置（PyAEDT 解释器）
         envf = ttk.LabelFrame(t0, text="环境设置", style="Card.TLabelframe", padding=6)
         envf.pack(fill="x", padx=8, pady=6)
@@ -1262,7 +1496,9 @@ class App:
         self.v_proj = tk.StringVar(value="工程: -")
         self.v_des = tk.StringVar(value="设计: -")
         self.v_cs = tk.StringVar(value="坐标系: -")
-        for v in (self.v_proj, self.v_des, self.v_cs):
+        # 求解类型（静磁/交流/瞬态…）：紧挨「坐标系」，让用户一眼确认求解器
+        self.v_soltype = tk.StringVar(value="求解类型: -")
+        for v in (self.v_proj, self.v_des, self.v_cs, self.v_soltype):
             ttk.Label(r1, textvariable=v).pack(side="left", padx=(0, 18))
 
         r2 = ttk.Frame(top)
@@ -1451,10 +1687,15 @@ class App:
             self._var_select_default()      # 组件初始化即落实默认选中
         except Exception:
             pass
+        try:
+            self._wrefresh_state()
+        except Exception:
+            pass
 
         # ---- Tab 1: OhmicLoss
         t1 = ttk.Frame(nb.body)
-        nb.add(t1, text="  Ohmic Loss 积分  ", icon="cil-battery-alert")
+        nb.add(t1, text="  Ohmic Loss 积分  ", icon="cil-battery-alert",
+               group="仿真后处理")
         self.sp_ohm = StackPanel(t1, left_title="候选实体",
                                  right_title="已入栈（待积分）",
                                  on_change=self._sync_ohm)
@@ -1476,7 +1717,8 @@ class App:
         # ---- Tab 2: 电流积分
         # 损耗柱状图（前提：Ohmic Loss 积分 tab 已创建 OhmicLoss_<实体> 表达式）
         t8 = ttk.Frame(nb.body)
-        nb.add(t8, text="  损耗柱状图  ", icon="cil-chart-line")
+        nb.add(t8, text="  损耗柱状图  ", icon="cil-chart-line",
+               group="仿真后处理")
         self.sp_bar = StackPanel(t8, left_title="候选实体",
                                  right_title="已入栈（待对比）",
                                  on_change=self._sync_bar)
@@ -1531,7 +1773,8 @@ class App:
         self._curbar_items = []       # 电流柱状图：已就绪 label:sheet:scalar
 
         t2 = ttk.Frame(nb.body)
-        nb.add(t2, text="  电流积分  ", icon="cil-input-power")
+        nb.add(t2, text="  电流积分  ", icon="cil-input-power",
+               group="仿真后处理")
         self.sp_cur = StackPanel(t2, left_title="候选实体",
                                  right_title="已入栈（待剖面积分）",
                                  on_change=self._sync_cur)
@@ -1571,7 +1814,8 @@ class App:
 
         # ---- Tab 5: 体积排序 / 匹配
         t5 = ttk.Frame(nb.body)
-        nb.add(t5, text="  体积排序 / 匹配  ", icon="cil-equalizer")
+        nb.add(t5, text="  体积排序 / 匹配  ", icon="cil-equalizer",
+               group="仿真后处理")
 
 
         # 三列并排（原来是上下三行；改列后每列更窄，内部控件按窄列重排）
@@ -1726,7 +1970,8 @@ class App:
 
         # ---- Tab 6: 电流密度场图
         t6 = ttk.Frame(nb.body)
-        nb.add(t6, text="  电流密度场图  ", icon="cil-signal-cellular-3")
+        nb.add(t6, text="  电流密度场图  ", icon="cil-signal-cellular-3",
+               group="仿真后处理")
         self.sp_j = StackPanel(t6, left_title="候选实体",
                                right_title="已入栈（待建 J 场图）",
                                on_change=self._sync_j)
@@ -1760,7 +2005,8 @@ class App:
 
         # ---- Tab 7: 温度赋值
         t7 = ttk.Frame(nb.body)
-        nb.add(t7, text="  温度赋值  ", icon="cil-mug-tea")
+        nb.add(t7, text="  温度赋值  ", icon="cil-mug-tea",
+               group="仿真后处理")
         pw7 = tk.PanedWindow(t7, orient=tk.VERTICAL, sashwidth=6, sashrelief="flat",
                             bg=PALETTE["bg"], bd=0)
         pw7.pack(fill="both", expand=True)
@@ -1817,10 +2063,115 @@ class App:
         self.tempbox.pack(side="left", fill="both", expand=True)
         _tsb.pack(side="right", fill="y")
 
+        # ---- Tab 10: Winding 管理（批量创建 + 出入栈批量删除）
+        t10 = ttk.Frame(nb.body)
+        nb.add(t10, text="  Winding 管理  ", icon="cil-ring-left",
+               group="仿真模型处理")
+        pw10 = tk.PanedWindow(t10, orient=tk.VERTICAL, sashwidth=6,
+                              sashrelief="flat", bg=PALETTE["bg"], bd=0)
+        pw10.pack(fill="both", expand=True)
+
+        # ---------- 上：批量创建表单 ----------
+        mkf = ttk.LabelFrame(pw10, text="批量创建 Winding",
+                             style="Card.TLabelframe", padding=6)
+        pw10.add(mkf, minsize=150, stretch="always")
+
+        # 第一行：数量 / 前缀
+        mr1 = ttk.Frame(mkf)
+        mr1.pack(fill="x", padx=6, pady=(4, 2))
+        ttk.Label(mr1, text="数量:").pack(side="left")
+        self.v_wnum = tk.StringVar(value="1")
+        ttk.Entry(mr1, textvariable=self.v_wnum, width=7).pack(side="left",
+                                                               padx=(3, 16))
+        ttk.Label(mr1, text="前缀:").pack(side="left")
+        self.v_wprefix = tk.StringVar(value="W")
+        ttk.Entry(mr1, textvariable=self.v_wprefix, width=14).pack(side="left",
+                                                                   padx=(3, 16))
+        ttk.Label(mr1, text="(数量=1 时用前缀本身作名；>1 时自动加序号)",
+                  style="Muted.TLabel").pack(side="left")
+
+        # 第二行：Type / 值 / 并联数
+        mr2 = ttk.Frame(mkf)
+        mr2.pack(fill="x", padx=6, pady=(2, 2))
+        ttk.Label(mr2, text="Type:").pack(side="left")
+        self.v_wtype = tk.StringVar(value="current")
+        cb_wtype = ttk.Combobox(mr2, textvariable=self.v_wtype, width=10,
+                                state="readonly",
+                                values=["current", "voltage", "external"])
+        cb_wtype.pack(side="left", padx=(3, 16))
+        cb_wtype.bind("<<ComboboxSelected>>", lambda _e: self._wtype_changed())
+
+        self.lab_wval = ttk.Label(mr2, text="电流值:")
+        self.lab_wval.pack(side="left")
+        self.v_wval = tk.StringVar(value="")
+        self.e_wval = ttk.Entry(mr2, textvariable=self.v_wval, width=12)
+        self.e_wval.pack(side="left", padx=(3, 16))
+
+        ttk.Label(mr2, text="并联数:").pack(side="left")
+        self.v_wpar = tk.StringVar(value="1")
+        ttk.Entry(mr2, textvariable=self.v_wpar, width=7).pack(side="left",
+                                                               padx=(3, 6))
+
+        # 预览行
+        mr3 = ttk.Frame(mkf)
+        mr3.pack(fill="x", padx=6, pady=(0, 2))
+        ttk.Label(mr3, text="将创建:").pack(side="left")
+        self.v_wprev = tk.StringVar(value="（待填）")
+        ttk.Label(mr3, textvariable=self.v_wprev,
+                  style="Muted.TLabel").pack(side="left", padx=6)
+
+        # 按钮行
+        mr4 = ttk.Frame(mkf)
+        mr4.pack(fill="x", padx=6, pady=(2, 6))
+        self.v_wsave = tk.BooleanVar(value=True)
+        ttk.Checkbutton(mr4, text="完成后保存工程",
+                        variable=self.v_wsave).pack(side="left")
+        ttk.Label(mr4, text="底层 = oModule.AssignWindingGroup；"
+                            "只建 Winding，Coil Terminal 稍后在 AEDT 里绑",
+                  style="Muted.TLabel").pack(side="left", padx=12)
+        self.b_mkwind = ttk.Button(mr4, text="批量创建 Winding",
+                                   command=self.do_mkwindings,
+                                   state="disabled",
+                                   style="Accent.TButton")
+        self.b_mkwind.pack(side="right")
+
+        for _v in (self.v_wnum, self.v_wprefix, self.v_wtype,
+                   self.v_wval, self.v_wpar):
+            _v.trace_add("write",
+                         lambda *_a: (self._wpreview(),
+                                      self._wrefresh_state()))
+        self._wpreview()
+
+        # ---------- 下：删除（出入栈） ----------
+        delf = ttk.LabelFrame(pw10, text="批量删除 Winding（入栈后删除）",
+                              style="Card.TLabelframe", padding=4)
+        pw10.add(delf, minsize=200, stretch="always")
+        self.sp_wind = StackPanel(delf, left_title="全部 Winding",
+                                  right_title="待删除",
+                                  show_cu=False,
+                                  on_change=self._sync_wind)
+        self.sp_wind.pack(fill="both", expand=True, padx=4, pady=4)
+        dr = ttk.Frame(delf)
+        dr.pack(fill="x", padx=6, pady=(0, 6))
+        self.v_winfo = tk.StringVar(value="共 0 个 Winding")
+        ttk.Label(dr, textvariable=self.v_winfo,
+                  style="Muted.TLabel").pack(side="left")
+        self.v_wdsave = tk.BooleanVar(value=True)
+        ttk.Checkbutton(dr, text="删除后保存工程",
+                        variable=self.v_wdsave).pack(side="left", padx=12)
+        ttk.Label(dr, text="删除 Winding 必定使已有结果失效（预期行为）",
+                  style="Muted.TLabel").pack(side="left")
+        self.b_delwind = ttk.Button(dr, text="删除选中 Winding",
+                                    command=self.do_delwindings,
+                                    state="disabled",
+                                    style="Danger.TButton")
+        self.b_delwind.pack(side="right")
+
         # ---- Tab 9: matrix等效 (电感矩阵 -> 端口矩阵 -> T 型等效)
         # 纯 numpy 本地计算, 不走 Runner / 不碰 AEDT
         t9 = ttk.Frame(nb.body)
-        nb.add(t9, text="  matrix等效  ", icon="cil-view-quilt")
+        nb.add(t9, text="  matrix等效  ", icon="cil-view-quilt",
+               group="仿真后处理")
         if _icc is None:
             _mxhint = ("!! 未找到 indcalc_core / numpy —— 计算不可用。"
                        "请把 indcalc_core.py 放到 GUI 同目录, 或设置环境变量 "
@@ -1957,6 +2308,35 @@ class App:
                    command=lambda: self.txt.delete("1.0", tk.END)).pack(
             anchor="e", padx=6, pady=(0, 4))
 
+        # ---------------- 左侧菜单分类分组（视觉顺序；页索引不变）
+        # 仿真模型处理 = 改动后会使现有结果失效的 tab（目前仅 Winding 管理）
+        # 仿真后处理   = 只读取 / 只后处理，不动模型的 tab
+        _TAB_ORDER = {
+            "总览 / 扫描": 0,
+            "Ohmic Loss 积分": 1,
+            "损耗柱状图": 2,
+            "电流积分": 3,
+            "体积排序 / 匹配": 4,
+            "电流密度场图": 5,
+            "温度赋值": 6,
+            "Winding 管理": 7,
+            "matrix等效": 8,
+        }
+        nb.layout([
+            # 空组名 = 无分组标题的独立顶层 tab（总览排最前）
+            ("", [_TAB_ORDER["总览 / 扫描"]]),
+            ("仿真模型处理", [_TAB_ORDER["Winding 管理"]]),
+            ("仿真后处理", [
+                _TAB_ORDER["Ohmic Loss 积分"],
+                _TAB_ORDER["损耗柱状图"],
+                _TAB_ORDER["电流积分"],
+                _TAB_ORDER["体积排序 / 匹配"],
+                _TAB_ORDER["电流密度场图"],
+                _TAB_ORDER["温度赋值"],
+                _TAB_ORDER["matrix等效"],
+            ]),
+        ])
+
         self.log("提示：先点【扫描当前设计】。所有操作只作用于 AEDT 里当前激活的设计。")
 
     # ---------------------------------------------------------- matrix等效
@@ -2075,14 +2455,20 @@ class App:
             messagebox.showerror("matrix等效", "未解析出矩阵元素")
             return
 
-        # ---- 行名: .aedt 里 Winding 名 + MatrixEntry 顺序
+        # ---- 行名: 三级回退 (2026-09-16 加固)
+        #   1) .aedt: Winding 名 + MatrixEntry(Source=ID) 顺序 —— 名字最准确
+        #   2) .sd 首行的激励 ID 清单 x .aedt 的 {ID: name} —— 矩阵 ID 对不上也
+        #      能出名字（多绕组矩阵的 .sd 首行就是有序 ID 表）
+        #   3) W1..Wn
         names = None
+        sid = [int(x) for x in (row.get("ids") or [])]
         dname = (self.state or {}).get("design", "")
         pres = os.path.dirname(rdir)
         aedt = os.path.join(os.path.dirname(pres),
                             os.path.basename(pres).replace(".aedtresults", "") + ".aedt")
         m = _re4.search(r"_PAR(\d+)_", os.path.basename(path))
         mid = int(m.group(1)) if m else None
+        windings, matrices = None, None
         if os.path.isfile(aedt) and dname:
             self.log("matrix等效: 解析工程文件取激励名 …")
             try:
@@ -2091,13 +2477,19 @@ class App:
             except Exception as e:
                 windings, matrices = None, None
                 self.log("matrix等效: 工程文件解析失败 (%s)" % e, "err")
-            if windings and matrices:
-                srcs = matrices.get(mid, {}).get("sources") if mid is not None else None
-                if not srcs:
-                    srcs = list(matrices.values())[0]["sources"]
-                if len(srcs) == n:
-                    names = [windings.get(s, "W%d" % (k + 1))
-                             for k, s in enumerate(srcs)]
+        # 1) MatrixEntry 顺序
+        if windings and matrices:
+            srcs = matrices.get(mid, {}).get("sources") if mid is not None else None
+            if not srcs:
+                srcs = list(matrices.values())[0]["sources"]
+            if len(srcs) >= n:
+                names = [windings.get(s, "W%d" % (k + 1))
+                         for k, s in enumerate(srcs[:n])]
+        # 2) .sd 首行 ID x Winding 映射
+        if not names and windings and len(sid) >= n:
+            names = [windings.get(s, "ID%d" % s) for s in sid[:n]]
+        if not names and windings and len(windings) >= n and len(sid) < n:
+            names = list(windings.values())[:n]
         if not names:
             names = ["W%d" % (k + 1) for k in range(n)]
 
@@ -2847,6 +3239,10 @@ class App:
                               ("normal" if self.sp_temp.rbox.size() else "disabled"))
         self.b_readtemp.configure(state="disabled" if running else
                                   ("normal" if self.sp_temp.rbox.size() else "disabled"))
+        self.b_delwind.configure(state="disabled" if running else
+                                 ("normal" if self.sp_wind.rbox.size()
+                                  else "disabled"))
+        self._wrefresh_state()
         self.v_status.set("执行中…" if running else "就绪")
 
     def _sync_expr(self):
@@ -3872,6 +4268,133 @@ class App:
             argv.append("--no-save")
         self.runner.start(argv, tag="temp")
 
+    # ============================== Winding 管理
+    def _wtype_changed(self):
+        """Type 变化：current/voltage 显示值输入框并改标签；external 隐藏。"""
+        t = self.v_wtype.get()
+        if t == "current":
+            self.lab_wval.configure(text="电流值:")
+            self.lab_wval.pack(side="left")
+            self.e_wval.pack(side="left", padx=(3, 16))
+        elif t == "voltage":
+            self.lab_wval.configure(text="电压值:")
+            self.lab_wval.pack(side="left")
+            self.e_wval.pack(side="left", padx=(3, 16))
+        else:                                   # external -> 隐藏值输入框
+            self.lab_wval.pack_forget()
+            self.e_wval.pack_forget()
+        self._wpreview()
+        self._wrefresh_state()
+
+    def _wspec_list(self, strict=True):
+        """校验表单并生成 [(名字, Type, 值, 并联数)]；strict 时报错弹框。"""
+        def bad(msg):
+            if strict:
+                messagebox.showerror("输入有误", msg)
+            return None
+        ns = self.v_wnum.get().strip()
+        if not ns.isdigit() or int(ns) < 1:
+            return bad("数量必须为正整数：%r" % ns)
+        n = int(ns)
+        pre = self.v_wprefix.get().strip()
+        if not pre:
+            return bad("前缀不能为空")
+        ps = self.v_wpar.get().strip()
+        if not ps.isdigit() or int(ps) < 1:
+            return bad("并联数必须为正整数：%r" % ps)
+        par = int(ps)
+        t = self.v_wtype.get()
+        val = self.v_wval.get().strip()
+        if t in ("current", "voltage"):
+            if not val:
+                return bad("Type=%s 时必须填%s值" % (
+                    t, "电流" if t == "current" else "电压"))
+            num, unit = _parse_amount(val)
+            if num is None:
+                return bad("数值不是合法数字：%r" % val)
+            # 缺单位按 A / V 补
+            if not unit:
+                val = "%g%s" % (num, "A" if t == "current" else "V")
+        else:
+            val = ""
+        names = ["%s%d" % (pre, i + 1) for i in range(n)] if n > 1 else [pre]
+        return [(nm, t.capitalize() if t != "external" else "External",
+                 val, str(par)) for nm in names]
+
+    def _wpreview(self):
+        specs = self._wspec_list(strict=False)
+        if not specs:
+            self.v_wprev.set("（待填）")
+        else:
+            names = [s[0] for s in specs]
+            shown = ", ".join(names[:6]) + ("…" if len(names) > 6 else "")
+            self.v_wprev.set("%d 个：%s  [Type=%s 值=%s 并联=%s]"
+                             % (len(specs), shown, specs[0][1],
+                                specs[0][2] or "-", specs[0][3]))
+
+    def _wrefresh_state(self):
+        """创建按钮：表单合法才启用；删除按钮：栈非空才启用。"""
+        if self.runner.running:
+            return
+        ok = self._wspec_list(strict=False) is not None
+        self.b_mkwind.configure(state="normal" if ok else "disabled")
+
+    def do_mkwindings(self):
+        specs = self._wspec_list(strict=True)
+        if not specs:
+            return
+        names = [s[0] for s in specs]
+        exist = set(self.state.get("windings", []) or [])
+        dup = [n for n in names if n in exist]
+        lines = ["设计：%s / %s" % (self.state.get("project", "?"),
+                                   self.state.get("design", "?")),
+                 "数量：%d 个" % len(specs),
+                 "名称：%s" % (", ".join(names[:10])
+                             + ("…" if len(names) > 10 else "")),
+                 "Type：%s    值：%s    并联数：%s"
+                 % (specs[0][1], specs[0][2] or "-", specs[0][3])]
+        if dup:
+            lines.append("\n注意：%d 个已存在将被跳过：%s"
+                         % (len(dup), ", ".join(dup[:6])))
+        lines.append("\n底层命令 = oModule.AssignWindingGroup。")
+        lines.append("只创建 Winding Group，不绑定 Coil Terminal")
+        lines.append("（稍后在 AEDT 里手动绑实体）。")
+        lines.append("⚠ Winding 变更会使已有求解结果失效（预期行为）。")
+        if not messagebox.askyesno("确认 — 批量创建 Winding",
+                                   "\n".join(lines)):
+            return
+        spec_s = ";".join("%s:%s:%s:%s" % s for s in specs)
+        argv = [self.pyaedt_py.get(), BACKEND, "mkwindings",
+                "--port", GRPC_PORT, "--specs", spec_s]
+        if not self.v_wsave.get():
+            argv.append("--no-save")
+        self.runner.start(argv, tag="mkwindings")
+
+    def _sync_wind(self):
+        if not self.runner.running:
+            self.b_delwind.configure(
+                state="normal" if self.sp_wind.rbox.size() else "disabled")
+
+    def do_delwindings(self):
+        todo = self.sp_wind.stack
+        if not todo:
+            messagebox.showinfo("提示", "先把 Winding 入栈")
+            return
+        if not messagebox.askyesno(
+                "确认 — 删除 Winding",
+                "设计：%s / %s\n将删除 %d 个 Winding：\n%s\n\n"
+                "底层命令 = oModule.DeleteBoundaries。\n"
+                "⚠ 删除会使已有求解结果失效（预期行为）。"
+                % (self.state.get("project", "?"), self.state.get("design", "?"),
+                   len(todo), ", ".join(todo[:12])
+                   + ("…" if len(todo) > 12 else ""))):
+            return
+        argv = [self.pyaedt_py.get(), BACKEND, "delwindings",
+                "--port", GRPC_PORT, "--names", ",".join(todo)]
+        if not self.v_wdsave.get():
+            argv.append("--no-save")
+        self.runner.start(argv, tag="delwindings")
+
     def _sync_ohm(self):
         if not self.runner.running:
             self.b_ohm.configure(state="normal" if self.sp_ohm.rbox.size()
@@ -4244,6 +4767,11 @@ class App:
                 self.log("温度赋值完成，温度赋值栈已清空", "ok")
                 self.log("（自动刷新扫描结果）")
                 self.root.after(300, self.do_scan)
+        elif tag in ("mkwindings", "delwindings"):
+            if code == 0:
+                self.sp_wind.clear()
+                self.log("（自动刷新扫描结果）")
+                self.root.after(300, self.do_scan)
         elif tag == "barall" and code == 0:
             self._parse_lossbarall_from_log()
         elif tag == "curbar" and code == 0:
@@ -4271,6 +4799,8 @@ class App:
         self.v_des.set("设计: %s" % d.get("design", "?"))
         self.v_cs.set("坐标系: %s（共 %s 个，脚本不切换）"
                       % (d.get("cs", "?"), d.get("ncs", "?")))
+        st = str(d.get("soltype", "") or "")
+        self.v_soltype.set("求解类型: %s" % _soltype_label(st))
         g = d.get("groups", {})
         self.v_objs.set("物体: %d（%s）" % (
             sum(g.values()), " ".join("%s=%d" % (k, v)
@@ -4284,6 +4814,10 @@ class App:
         r = d.get("results", {})
         self.v_res.set("结果: %d 个文件 / %.1f MB" % (r.get("files", 0),
                                                      r.get("mb", 0.0)))
+        wds = d.get("windings", []) or []
+        self.sp_wind.set_pool(wds)
+        self.v_winfo.set("共 %d 个 Winding" % len(wds))
+        self._sync_wind()
         fpl = d.get("fplots", [])
         self.v_fpl.set("场图: %d" % len(fpl))
         if fpl:

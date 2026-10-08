@@ -27,13 +27,85 @@ import argparse
 import base64
 import json
 import os
+import socket
+import ssl
 import sys
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 API = "https://api.github.com"
+
+# ---- 网络健壮性（2026-10-08 加）--------------------------------------------
+# 一次上传要发 ~27 个 HTTPS 请求，任一抖动就整单失败；这里统一退避重试。
+# 日志回调：do_upload() 入口会把它换成 GUI 的日志函数。
+_LOG = [print]
+_RETRIES = 4
+_TIMEOUT = 60
+_RETRY_HTTP = (408, 429, 500, 502, 503, 504)
+
+
+def _log(msg):
+    try:
+        _LOG[0](msg)
+    except Exception:
+        pass
+
+
+def set_retries(n):
+    global _RETRIES
+    _RETRIES = max(0, int(n))
+
+
+def set_no_proxy():
+    """直连: 绕开系统/环境里的代理（本地代理换端口或挂掉时用）。"""
+    urllib.request.install_opener(
+        urllib.request.build_opener(urllib.request.ProxyHandler({})))
+
+
+def _backoff(attempt, why):
+    d = min(1.5 * (2 ** attempt), 20.0)
+    _log("   [重试] %s —— %.1fs 后第 %d/%d 次" % (why, d, attempt + 1, _RETRIES))
+    time.sleep(d)
+
+
+def _describe_net_error(e, url):
+    """把底层网络异常翻成一句能照着做的话（弹窗只显示这段，所以要短而准）。"""
+    s = "%s: %s" % (type(e).__name__, e)
+    try:
+        proxies = urllib.request.getproxies()
+    except Exception:
+        proxies = {}
+    tip = ""
+    low = s.lower()
+    if "10061" in s or "refused" in low or "积极拒绝" in s:
+        tip = "本地代理/端口没人监听 —— 代理软件没开，或端口变了。"
+    elif "10054" in s or "reset" in low or "强行关闭" in s:
+        tip = "连接被对端重置 —— 代理/VPN 抖动或链路中断。"
+    elif "10060" in s or "timed out" in low or "超时" in s:
+        tip = "请求超时 —— 代理链路太慢或被拦截。"
+    elif "ssl" in low or "certificate" in low or "证书" in s:
+        tip = "TLS 握手失败 —— 代理在做中间人，或根证书缺失。"
+    elif "getaddrinfo" in low or "11001" in s or "解析" in s:
+        tip = "DNS 解析失败 —— 检查网络/DNS。"
+    else:
+        tip = "网络层错误。"
+    lines = ["%s" % s, "  请求: %s" % url, "  原因: %s" % tip]
+    if proxies:
+        lines.append("  当前代理: %s" % proxies)
+        lines.append("  → 代理软件在跑吗？也可勾选「不走代理（直连）」再试一次。")
+    else:
+        lines.append("  → 当前未走代理；可改用 --no-proxy 之外的方式检查直连。")
+    return "\n".join(lines)
+
+
+def _net_error_is_retryable(e):
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in _RETRY_HTTP
+    return isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError,
+                          socket.timeout, ssl.SSLError, OSError))
 
 # 要发布的文件（相对本脚本目录）。新增文件在这里加一行即可。
 FILES = [
@@ -67,6 +139,7 @@ DESCRIPTION = ("Post-processing GUI for Ansys Maxwell winding simulations: "
 
 
 def _req(method, url, token, data=None, allow404=False):
+    """一次 REST 调用。瞬时网络错误自动退避重试；重试耗尽给一句人话。"""
     body = json.dumps(data).encode("utf-8") if data is not None else None
     req = urllib.request.Request(url, data=body, method=method)
     req.add_header("Authorization", "Bearer %s" % token)
@@ -74,17 +147,31 @@ def _req(method, url, token, data=None, allow404=False):
     req.add_header("User-Agent", "gh_upload.py")
     if body is not None:
         req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            raw = r.read().decode("utf-8")
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        # 409 'Git Repository is empty' 对空仓库的 GET ref 也会出现，
-        # 语义上等同于'不存在'
-        if allow404 and e.code in (404, 409):
-            return None
-        detail = e.read().decode("utf-8", "replace")[:400]
-        raise SystemExit("[HTTP %d] %s\n%s" % (e.code, url, detail))
+
+    last = None
+    for attempt in range(_RETRIES + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=_TIMEOUT) as r:
+                raw = r.read().decode("utf-8")
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as e:
+            # 409 'Git Repository is empty' 对空仓库的 GET ref 也会出现，
+            # 语义上等同于'不存在'（这条不重试，直接当"没有"）
+            if allow404 and e.code in (404, 409):
+                return None
+            if e.code in _RETRY_HTTP and attempt < _RETRIES:
+                last = e
+                _backoff(attempt, "HTTP %d" % e.code)
+                continue
+            detail = e.read().decode("utf-8", "replace")[:400]
+            raise SystemExit("[HTTP %d] %s\n%s" % (e.code, url, detail))
+        except Exception as e:
+            last = e
+            if _net_error_is_retryable(e) and attempt < _RETRIES:
+                _backoff(attempt, type(e).__name__)
+                continue
+            break
+    raise SystemExit(_describe_net_error(last, url))
 
 
 def read_plain(rel, fix_readme=None):
@@ -171,19 +258,37 @@ def upload_asset(owner, repo_name, token, release_id, path, log=print):
     req.add_header("Accept", "application/vnd.github+json")
     req.add_header("Content-Type", "application/octet-stream")
     req.add_header("User-Agent", "gh_upload.py")
-    try:
-        with urllib.request.urlopen(req, timeout=600) as r:
-            j = json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")[:300]
-        raise RuntimeError("[HTTP %d] %s" % (e.code, detail))
+    # 40 MB 附件最容易在代理上抖 —— 同样退避重试
+    last = None
+    j = None
+    for attempt in range(_RETRIES + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                j = json.loads(r.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "replace")[:300]
+            if e.code in _RETRY_HTTP and attempt < _RETRIES:
+                last = e
+                _backoff(attempt, "HTTP %d" % e.code)
+                continue
+            raise RuntimeError("[HTTP %d] %s" % (e.code, detail))
+        except Exception as e:
+            last = e
+            if _net_error_is_retryable(e) and attempt < _RETRIES:
+                _backoff(attempt, type(e).__name__)
+                continue
+            raise RuntimeError(_describe_net_error(e, url))
+    if j is None:
+        raise RuntimeError(_describe_net_error(last, url))
     log("附件已上传: " + j.get("browser_download_url", name))
     return j.get("browser_download_url", "")
 
 
 def do_upload(token, repo_name, message="", public=True, log=print,
-             release_tag=None, release_notes="", with_exe=False):
+             release_tag=None, release_notes="", with_exe=False, branch=""):
     """执行一次上传（建库 / 追加 commit）。返回仓库 URL。"""
+    _LOG[0] = log          # 让 _req 的重试日志也进 GUI 日志框
     # 1. 我是谁
     me = _req("GET", API + "/user", token)
     owner = me.get("login")
@@ -225,13 +330,25 @@ def do_upload(token, repo_name, message="", public=True, log=print,
                 "    只要 token 有 Contents 读写权限就能往里推。\n\n"
                 "原始错误：%s" % str(e)[:400])
         log("已创建仓库: %s (private=%s)" % (repo["full_name"], not public))
+        br = branch or "main"
         base_tree, parents = _bootstrap_empty()
     else:
         log("仓库已存在: %s  star=%s" % (repo["full_name"], repo.get("stargazers_count", 0)))
-        br = repo.get("default_branch", "main")
+        br = branch or repo.get("default_branch", "main")
         ref = _req("GET", "%s/repos/%s/%s/git/ref/heads/%s" % (API, owner, repo_name, br),
                    token, allow404=True)
-        if ref is None:
+        if ref is None and branch:
+            # 指定的分支还不存在 -> 以默认分支为基准新建（默认分支保持不动）
+            defbr = repo.get("default_branch", "main")
+            log("分支 %s 不存在，将以 %s 为基准新建" % (br, defbr))
+            dref = _req("GET", "%s/repos/%s/%s/git/ref/heads/%s"
+                        % (API, owner, repo_name, defbr), token, allow404=True)
+            if dref is None:
+                base_tree, parents = _bootstrap_empty()
+            else:
+                dcm = _req("GET", dref["object"]["url"], token)
+                base_tree, parents = dcm["tree"]["sha"], [dcm["sha"]]
+        elif ref is None:
             base_tree, parents = _bootstrap_empty()
         else:
             cm = _req("GET", ref["object"]["url"], token)
@@ -260,7 +377,7 @@ def do_upload(token, repo_name, message="", public=True, log=print,
              {"message": msg, "tree": t["sha"], "parents": parents})
     log("commit: %s  %s" % (c["sha"][:8], msg))
 
-    br = repo.get("default_branch", "main")
+    log("目标分支: %s" % br)
     try:
         _req("PATCH", "%s/repos/%s/%s/git/refs/heads/%s" % (API, owner, repo_name, br),
              token, {"sha": c["sha"]})
@@ -316,8 +433,20 @@ def main():
     ap.add_argument("--release-notes", default="", help="Release 说明")
     ap.add_argument("--with-exe", action="store_true",
                     help="发布 Release 时先打包 exe 并作为附件上传")
-    ap.add_argument("--branch", default="main")
+    ap.add_argument("--branch", default="",
+                    help="提交到指定分支（留空=仓库默认分支）；"
+                         "分支不存在时以默认分支为基准新建")
+    ap.add_argument("--no-proxy", action="store_true",
+                    help="直连，绕开系统/环境代理（本地代理端口变了或挂了时用）")
+    ap.add_argument("--retries", type=int, default=None,
+                    help="瞬时网络错误的重试次数（默认 4）")
     args = ap.parse_args()
+
+    if args.no_proxy:
+        set_no_proxy()
+        print("已禁用代理，走直连。")
+    if args.retries is not None:
+        set_retries(args.retries)
 
     if args.dry_run:
         print("=== dry-run：将上传以下文件（读到的均为明文）===")
@@ -334,7 +463,7 @@ def main():
 
     do_upload(args.token, args.repo, args.message, public=not args.private,
               release_tag=(args.release or None), release_notes=args.release_notes,
-              with_exe=args.with_exe)
+              with_exe=args.with_exe, branch=args.branch)
 
 
 if __name__ == "__main__":

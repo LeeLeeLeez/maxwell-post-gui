@@ -622,6 +622,180 @@ def _varcols_from_file(aedt_path, dname):
 
 
 
+def cmd_mkwindings(a):
+    """批量创建 Winding Group（不绑 Coil Terminal，稍后在 AEDT 里绑）。
+
+    --specs 形如 `名字:Type:值:并联数`，多条用 `;` 分隔。
+    Type: Current / Voltage / External；External 时值忽略。
+    注：Winding 增删必然使已有求解结果失效，属预期行为，正常保存。
+    """
+    specs = []
+    for one in str(a.specs or "").split(";"):
+        one = one.strip()
+        if not one:
+            continue
+        parts = one.split(":")
+        if len(parts) < 2:
+            print("!! 无法解析规格: %s" % one)
+            return 2
+        name = parts[0].strip()
+        wtype = parts[1].strip() or "Current"
+        val = parts[2].strip() if len(parts) > 2 else ""
+        par = parts[3].strip() if len(parts) > 3 else "1"
+        specs.append((name, wtype, val, par))
+    if not specs:
+        print("!! 没有要创建的 Winding")
+        return 2
+
+    d = connect(port=a.port)
+    try:
+        proj = d.odesktop.GetActiveProject()
+        if proj is None:
+            print("!! 没有打开的工程")
+            return 2
+        des = get_design(proj)
+        dname = str(des.GetName())
+        print("工程 : %s" % str(proj.GetName()))
+        print("设计 : %s" % dname)
+        ob = des.GetModule("BoundarySetup")
+
+        try:
+            ex = list(ob.GetExcitations())
+            before = [ex[i] for i in range(0, len(ex) - 1, 2)]
+        except Exception as e:
+            print("!! 无法枚举现有激励: %s" % str(e)[:90])
+            return 2
+        print("现有激励 : %s" % (", ".join(before) if before else "无"))
+
+        done, fail = [], []
+        for name, wtype, val, par in specs:
+            if name in before:
+                print("  [跳过] %-24s 已存在" % name)
+                fail.append(name)
+                continue
+            cur, vol = "0A", "0mV"
+            if wtype == "Current" and val:
+                cur = val
+            elif wtype == "Voltage" and val:
+                vol = val
+            args = ["NAME:" + name,
+                    "Type:=", wtype,
+                    "IsSolid:=", True,
+                    "Current:=", cur,
+                    "Resistance:=", "0ohm",
+                    "Inductance:=", "0nH",
+                    "Voltage:=", vol,
+                    "ParallelBranchesNum:=", str(par),
+                    "Phase:=", "0deg"]
+            try:
+                ob.AssignWindingGroup(args)
+                print("  [创建] %-24s Type=%-9s 值=%-8s 并联=%s"
+                      % (name, wtype, val or "-", par))
+                done.append(name)
+            except Exception as e:
+                print("  [失败] %-24s %s" % (name, str(e)[:120]))
+                fail.append(name)
+            sys.stdout.flush()
+
+        try:
+            ex2 = list(ob.GetExcitations())
+            now = [ex2[i] for i in range(0, len(ex2) - 1, 2)
+                   if str(ex2[i + 1]) == "Winding Group"]
+        except Exception:
+            now = []
+        left = [n for n in done if n not in now]
+        print("复核      : 创建 %d 个，确认 %d 个，未确认 %d 个"
+              % (len(done), len(done) - len(left), len(left)))
+
+        if done and not a.no_save:
+            proj.Save()
+            print("工程已保存（Winding 变更使旧结果失效，属预期）")
+        return 0 if not (fail or left) else 1
+    finally:
+        disconnect(d)
+
+
+def cmd_delwindings(a):
+    """批量删除 Winding Group（--names 逗号分隔）。
+
+    只删 Winding 自身；--terminals 里的 Coil Terminal 一并删除。
+    """
+    names = [x.strip() for x in str(a.names or "").split(",") if x.strip()]
+    terms = [x.strip() for x in
+             str(getattr(a, "terminals", "") or "").split(",") if x.strip()]
+    if not names:
+        print("!! 没有指定 Winding 名")
+        return 2
+
+    d = connect(port=a.port)
+    try:
+        proj = d.odesktop.GetActiveProject()
+        if proj is None:
+            print("!! 没有打开的工程")
+            return 2
+        des = get_design(proj)
+        dname = str(des.GetName())
+        print("工程 : %s" % str(proj.GetName()))
+        print("设计 : %s" % dname)
+        ob = des.GetModule("BoundarySetup")
+
+        try:
+            ex = list(ob.GetExcitations())
+        except Exception as e:
+            print("!! 无法枚举激励: %s" % str(e)[:90])
+            return 2
+        wmap = dict((ex[i], str(ex[i + 1])) for i in range(0, len(ex) - 1, 2))
+
+        todo, skip = [], []
+        for n in names:
+            if n not in wmap:
+                skip.append(n)
+                print("  [跳过] %-24s 设计里不存在" % n)
+            elif wmap[n] != "Winding Group":
+                skip.append(n)
+                print("  [跳过] %-24s 不是 Winding（%s）" % (n, wmap[n]))
+            else:
+                todo.append(n)
+        sys.stdout.flush()
+
+        done, fail = [], []
+        for n in todo:
+            try:
+                ob.DeleteBoundaries([n])
+                print("  [删除] %s" % n)
+                done.append(n)
+            except Exception as e:
+                print("  [失败] %-24s %s" % (n, str(e)[:120]))
+                fail.append(n)
+            sys.stdout.flush()
+
+        tdone = []
+        for t in terms:
+            if wmap.get(t) == "Coil Terminal":
+                try:
+                    ob.DeleteBoundaries([t])
+                    print("  [删除] %s（Coil Terminal）" % t)
+                    tdone.append(t)
+                except Exception as e:
+                    print("  [失败] %-24s %s" % (t, str(e)[:120]))
+
+        try:
+            ex2 = list(ob.GetExcitations())
+            now = set(ex2[i] for i in range(0, len(ex2) - 1, 2))
+        except Exception:
+            now = set()
+        left = [n for n in done if n in now]
+        print("复核      : 删除 %d 个（+终端 %d），残留 %d 个"
+              % (len(done), len(tdone), len(left)))
+
+        if (done or tdone) and not a.no_save:
+            proj.Save()
+            print("工程已保存（Winding 变更使旧结果失效，属预期）")
+        return 0 if not (fail or left or skip) else 1
+    finally:
+        disconnect(d)
+
+
 def cmd_scan(a):
     d = connect(port=a.port)
     try:
@@ -636,6 +810,14 @@ def cmd_scan(a):
 
         print("工程 : %s" % pname)
         print("设计 : %s  (%s)" % (dname, str(des.GetDesignType())))
+        # 求解类型：GetDesignType 只给大类（Maxwell 3D/2D），
+        # 静磁/交流/瞬态由 GetSolutionType 给出（Magnetostatic/EddyCurrent/
+        # Transient/Electrostatic/DCConduction ...）。失败不致命，给空串。
+        try:
+            soltype = str(des.GetSolutionType())
+        except Exception:
+            soltype = ""
+        print("求解类型 : %s" % (soltype or "?"))
 
         om = obj_map(ed)
         gcount = {}
@@ -776,18 +958,41 @@ def cmd_scan(a):
         else:
             print("温度表      : 无（从未赋温或未保存）")
 
+        # Winding 列表：**必须用 GetExcitations**（GetBoundaries 看不到
+        # Winding）；返回扁平对 [name, type, name, type, ...]
+        windings = []
+        try:
+            ob = des.GetModule("BoundarySetup")
+            # ⚠ 变量名必须与上面的 ex(=场计算器表达式) 区分开！
+            # 曾经这里写成 ex = list(ob.GetExcitations())，
+            # 直接把 ex 覆盖成激励名，导致下面 data=dict(expr_total=len(ex),
+            # expressions=ex) 发出去的是 CoilTerminal1/Coil Terminal/
+            # Winding1/Winding Group 这 4 条 —— 场计算器变量 tab 因此
+            # 一条 OhmicLoss_* 都显示不出来。
+            excit = list(ob.GetExcitations())
+            windings = [excit[i] for i in range(0, len(excit) - 1, 2)
+                        if str(excit[i + 1]) == "Winding Group"]
+        except Exception as e:
+            print("!! 枚举 Winding 失败: %s" % str(e)[:90])
+        print("Winding     : %d 个%s" % (
+            len(windings), ("  " + ", ".join(windings[:12])
+                            + ("…" if len(windings) > 12 else ""))
+            if windings else ""))
+
         ri = _results_info(proj, dname)
         print("结果目录    : %s" % ri["dir"])
         print("结果文件    : %d 个，%.1f MB" % (ri["files"], ri["mb"]))
 
         data = dict(project=pname, design=dname, cs=cs, ncs=ncs,
-                    dtype=str(des.GetDesignType()), groups=gcount,
+                    dtype=str(des.GetDesignType()), soltype=soltype,
+                    groups=gcount,
                     copper=copper, volumes=vols, centers=centers,
                     sheets=sheets, nonmodel=nonmodel,
                     sections=sections, old=old,
                     expr_total=len(ex), n_ohmic=n_ohm, n_isec=n_isec,
                     fplots=fplots,
                     reports=reports,
+                    windings=windings,
                     expressions=ex, temps=temps,
                     results=ri, setups=setups, varinfo=varinfo,
                     varcols=varcols,
@@ -2253,6 +2458,15 @@ def main():
                         help="gRPC 端口，放在子命令前后都可以")
 
     sub.add_parser("scan", parents=[common]).set_defaults(fn=cmd_scan)
+    p = sub.add_parser("mkwindings", parents=[common])
+    p.add_argument("--specs", default="", help="名字:Type:值:并联数;…")
+    p.add_argument("--no-save", action="store_true")
+    p.set_defaults(fn=cmd_mkwindings)
+    p = sub.add_parser("delwindings", parents=[common])
+    p.add_argument("--names", default="", help="逗号分隔")
+    p.add_argument("--terminals", default="", help="连带删除的 Coil Terminal")
+    p.add_argument("--no-save", action="store_true")
+    p.set_defaults(fn=cmd_delwindings)
     sub.add_parser("mats", parents=[common]).set_defaults(fn=cmd_mats)
 
     p = sub.add_parser("ohmic", parents=[common])

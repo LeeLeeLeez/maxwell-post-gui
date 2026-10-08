@@ -13,6 +13,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import traceback
 import webbrowser
 import tkinter as tk
@@ -58,6 +59,7 @@ class Uploader(tk.Tk):
         self.v_pub = tk.IntVar(value=1)
         self.v_remember = tk.IntVar(value=0)
         self.v_exe = tk.IntVar(value=1)
+        self.v_noproxy = tk.IntVar(value=0)
 
         if os.path.isfile(TOKEN_FILE):
             try:
@@ -104,6 +106,8 @@ class Uploader(tk.Tk):
                         variable=self.v_remember).pack(side="left", padx=(18, 0))
         ttk.Checkbutton(row4, text="打包 exe 并作为附件上传（约 40 秒）",
                         variable=self.v_exe).pack(side="left", padx=(18, 0))
+        ttk.Checkbutton(row4, text="不走代理（直连）",
+                        variable=self.v_noproxy).pack(side="left", padx=(18, 0))
         top.columnconfigure(1, weight=1)
 
         bar = ttk.Frame(self, padding=(12, 0))
@@ -144,10 +148,26 @@ class Uploader(tk.Tk):
                     self.status.configure(text="完成", foreground="#16A34A")
                     messagebox.showinfo("上传完成", data)
                 elif kind == "err":
+                    head, tb = data if isinstance(data, tuple) else (data, "")
                     self.btn.configure(state="normal")
                     self.status.configure(text="失败", foreground="#DC2626")
-                    self._log("\n" + data)
-                    messagebox.showerror("上传失败", data[:600])
+                    self._log("")
+                    self._log("========== 失败 ==========")
+                    self._log(head)
+                    if tb:
+                        self._log(tb)
+                        # 完整堆栈落盘，下次不用靠截图
+                        try:
+                            with open(os.path.join(HERE, "gh_upload_error.log"),
+                                      "a", encoding="utf-8") as fh:
+                                fh.write("\n===== %s =====\n%s\n%s\n"
+                                         % (time.strftime("%Y-%m-%d %H:%M:%S"),
+                                            head, tb))
+                            self._log("(完整堆栈已写入 gh_upload_error.log)")
+                        except Exception:
+                            pass
+                    # 只弹"原因"（含处置建议），不弹被截断的堆栈
+                    messagebox.showerror("上传失败", head[:900])
         except queue.Empty:
             pass
         self.after(120, self._pump)
@@ -200,6 +220,9 @@ class Uploader(tk.Tk):
 
         def work():
             try:
+                if self.v_noproxy.get():
+                    gh_upload.set_no_proxy()
+                    self._log("已禁用代理，走直连。")
                 url = gh_upload.do_upload(token, repo, msg, public=public,
                                           log=self._log,
                                           release_tag=(tag or None),
@@ -207,9 +230,12 @@ class Uploader(tk.Tk):
                                           with_exe=bool(self.v_exe.get() and tag))
                 self.q.put(("done", url))
             except SystemExit as e:
-                self.q.put(("err", str(e)))
-            except Exception:
-                self.q.put(("err", traceback.format_exc()))
+                self.q.put(("err", (str(e), "")))
+            except Exception as e:
+                tb = traceback.format_exc()
+                # 弹窗会被截断 —— 把"真正的原因"放最前面，堆栈进日志框
+                head = "%s: %s" % (type(e).__name__, e)
+                self.q.put(("err", (head, tb)))
 
         threading.Thread(target=work, daemon=True).start()
 
