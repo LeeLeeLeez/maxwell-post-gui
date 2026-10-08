@@ -27,8 +27,10 @@ import argparse
 import base64
 import json
 import os
+import shutil
 import socket
 import ssl
+import stat
 import sys
 import subprocess
 import time
@@ -63,6 +65,24 @@ def set_no_proxy():
     """直连: 绕开系统/环境里的代理（本地代理换端口或挂掉时用）。"""
     urllib.request.install_opener(
         urllib.request.build_opener(urllib.request.ProxyHandler({})))
+
+
+def default_release_tag():
+    """没指定 Release tag 时用的默认值（exe 附件必须挂在 Release 上）。"""
+    return "v" + time.strftime("%Y.%m.%d")
+
+
+class PartialUpload(RuntimeError):
+    """代码已推送成功，但有子步骤没完成（典型：exe 附件没挂上）。
+
+    单独一个类型，好让 GUI 显示成"部分完成"（橙色警告）而不是彻底失败。
+    """
+
+    def __init__(self, url, problems):
+        self.url = url
+        self.problems = list(problems)
+        super().__init__("代码已上传，但以下步骤未完成：\n"
+                         + "\n".join("- " + p for p in self.problems))
 
 
 def _backoff(attempt, why):
@@ -196,12 +216,25 @@ def _clean_env():
     return e
 
 
+def _console_python(path):
+    """pythonw.exe -> 同目录的 python.exe。
+
+    本机 DLP 环境下 pythonw（无控制台）跑 PyInstaller 更易撞文件占用；
+    统一换成带控制台的解释器更稳。
+    """
+    d, b = os.path.split(path)
+    if b.lower() == "pythonw.exe":
+        alt = os.path.join(d, "python.exe")
+        if os.path.isfile(alt):
+            return alt
+    return path
+
+
 def _find_build_python(log=print):
-    """找一个同时具备 PyInstaller 和 tkinter 的解释器。"""
-    import shutil
+    """找一个同时具备 PyInstaller 和 tkinter 的解释器（优先带控制台的）。"""
     cands = []
     if not getattr(sys, "frozen", False):
-        cands.append([sys.executable])
+        cands.append([_console_python(sys.executable)])
     p = shutil.which("py")
     if p:
         cands.append([p, "-3.12"])
@@ -209,7 +242,12 @@ def _find_build_python(log=print):
     p = shutil.which("python")
     if p:
         cands.append([p])
-    for cmd in cands:
+    seen, uniq = set(), []
+    for c in cands:
+        if tuple(c) not in seen:
+            seen.add(tuple(c))
+            uniq.append(c)
+    for cmd in uniq:
         try:
             r = subprocess.run(cmd + ["-c", "import PyInstaller, tkinter"],
                                capture_output=True, timeout=60, env=_clean_env())
@@ -220,24 +258,88 @@ def _find_build_python(log=print):
     raise RuntimeError("没找到同时装了 PyInstaller 和 tkinter 的 Python")
 
 
-def build_exe(log=print):
-    """把当前 GUI 源码重新打成 exe，返回 dist/MaxwellPost.exe 路径。"""
+def _rm_force(path, log=None):
+    """删文件/目录，顺手清只读位。"""
+    def _onerr(func, p, exc):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except Exception as e2:
+            if log:
+                log("   (清理仍失败 %s: %s)" % (p, e2))
+
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, onerror=_onerr)
+    elif os.path.exists(path):
+        try:
+            os.remove(path)
+        except Exception:
+            _onerr(os.remove, path, None)
+
+
+def _preclean(specnm, log=print):
+    """自己带重试地清 build/<spec>。
+
+    PyInstaller --clean 会 os.remove(build/<spec>/*)；若那些文件刚写完、
+    还被文件扫描持有句柄，会直接 PermissionError [WinError 5] 崩掉整个构建
+    （2026-10-08 实测，崩在 ~0.2 s）。先自己清掉，绕开这个竞态。
+    """
+    bd = os.path.join(HERE, "build", specnm)
+    for attempt in range(4):
+        if not os.path.exists(bd):
+            return True
+        try:
+            _rm_force(bd, log)
+            log("   已清理 %s" % os.path.relpath(bd, HERE))
+            return True
+        except Exception as e:
+            log("   = 清理 build/%s 失败(%d/4): %s" % (specnm, attempt + 1, e))
+            time.sleep(1.0 + attempt)
+    return not os.path.exists(bd)
+
+
+def build_exe(log=print, specnm="MaxwellPost"):
+    """把当前 GUI 源码重新打成 exe，返回 dist/<specnm>.exe 路径。
+
+    稳定性（2026-10-08）：
+      * 先带重试地清 build/<spec>，避开 PyInstaller --clean 的文件占用竞态
+      * --clean 那一轮失败则自动去掉 --clean 重试一次
+      * 失败时把 PyInstaller 输出末尾附进异常（原来只说"退出码 1"，看不到真因）
+    """
     cmd = _find_build_python(log)
-    argv = cmd + ["-m", "PyInstaller", "MaxwellPost.spec", "--noconfirm", "--clean"]
-    log("$ " + " ".join(argv))
-    pr = subprocess.Popen(argv, cwd=HERE, env=_clean_env(),
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, errors="replace", bufsize=1)
-    for line in pr.stdout:
-        line = line.rstrip()
-        if line:
-            log("   " + line)
-    pr.wait()
-    if pr.returncode != 0:
-        raise RuntimeError("PyInstaller 退出码 %s" % pr.returncode)
-    exe = os.path.join(HERE, "dist", "MaxwellPost.exe")
+    exe = os.path.join(HERE, "dist", specnm + ".exe")
+    log("打包解释器: %s" % " ".join(cmd))
+    tail, last = [], "未知"
+    for turn, use_clean in enumerate((True, False), start=1):
+        _preclean(specnm, log)
+        argv = cmd + ["-m", "PyInstaller", specnm + ".spec", "--noconfirm"]
+        if use_clean:
+            argv.append("--clean")
+        log("$ " + " ".join(argv) + ("   (第 %d 次)" % turn if turn > 1 else ""))
+        tail = []
+        pr = subprocess.Popen(argv, cwd=HERE, env=_clean_env(),
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, errors="replace", bufsize=1)
+        for line in pr.stdout:
+            line = line.rstrip()
+            if line:
+                log("   " + line)
+                tail.append(line)
+                if len(tail) > 25:
+                    tail.pop(0)
+        pr.wait()
+        if pr.returncode == 0 and os.path.isfile(exe):
+            break
+        last = "退出码 %s" % pr.returncode
+        log("!! 第 %d 次打包失败 (%s)" % (turn, last))
+        if use_clean:
+            log("   去掉 --clean 再试一次（多因 build/ 下文件被占用）")
+    else:
+        raise RuntimeError("PyInstaller 打包失败 (%s)。输出末尾：\n%s"
+                           % (last, "\n".join(tail[-12:])))
     if not os.path.isfile(exe):
-        raise RuntimeError("没找到产物: %s" % exe)
+        raise RuntimeError("没找到产物: %s\n输出末尾：\n%s"
+                           % (exe, "\n".join(tail[-12:])))
     if open(exe, "rb").read(4) == b"%TSD":
         raise RuntimeError("exe 是 DLP 密文，拒绝上传（删掉 dist 目录重打一次）")
     log("exe 就绪: %s  %.1f MB" % (exe, os.path.getsize(exe) / 1048576.0))
@@ -251,6 +353,18 @@ def upload_asset(owner, repo_name, token, release_id, path, log=print):
     data = open(path, "rb").read()
     if data[:4] == b"%TSD":
         raise RuntimeError("附件是 DLP 密文，拒绝上传: %s" % name)
+    # 同名附件已存在 -> GitHub 返回 422 already_exists，重传会一直失败。
+    # 先把旧的删掉，让"同一个 Release 重传"变成幂等操作。
+    try:
+        olds = _req("GET", "%s/repos/%s/%s/releases/%s/assets"
+                    % (API, owner, repo_name, release_id), token)
+        for a in (olds or []):
+            if a.get("name") == name:
+                _req("DELETE", "%s/repos/%s/%s/releases/assets/%s"
+                     % (API, owner, repo_name, a["id"]), token)
+                log("   已删除同名旧附件: %s" % name)
+    except SystemExit:
+        pass
     url = ("https://uploads.github.com/repos/%s/%s/releases/%s/assets?name=%s"
            % (owner, repo_name, release_id, quote(name)))
     req = urllib.request.Request(url, data=data, method="POST")
@@ -390,13 +504,16 @@ def do_upload(token, repo_name, message="", public=True, log=print,
             _req("PATCH", "%s/repos/%s/%s/git/refs/heads/%s" % (API, owner, repo_name, br),
                  token, {"sha": c["sha"]})
 
+    problems = []          # 子步骤失败清单 -> 末尾抛 PartialUpload，不再静默
     if release_tag:
         exe = None
         if with_exe:
             try:
                 exe = build_exe(log=log)
             except Exception as ex:
-                log("!! 打包 exe 失败，本次不传附件：%s" % ex)
+                problems.append("exe 打包失败：%s" % str(ex).splitlines()[0])
+                log("!! exe 打包失败，本次无附件：%s" % ex)
+        rel = None
         try:
             rel = _req("POST", "%s/repos/%s/%s/releases" % (API, owner, repo_name), token,
                        {"tag_name": release_tag,
@@ -406,16 +523,42 @@ def do_upload(token, repo_name, message="", public=True, log=print,
                         "draft": False, "prerelease": False})
             log("Release 已发布: " + rel.get("html_url", ""))
         except SystemExit as e:
-            log("Release 发布失败（可到网页 Releases 页面手动补）：%s" % str(e)[:200])
-            rel = None
-        if rel and exe:
+            # 同名 tag 的 Release 已存在（422）-> 复用那个，而不是放弃 exe。
+            # 2026-10-08 踩过：v1.1.2 有 Release 但附件数 0，就是这里被跳过。
             try:
-                upload_asset(owner, repo_name, token, rel["id"], exe, log=log)
-            except Exception as ex:
-                log("!! 附件上传失败：%s" % ex)
+                rel = _req("GET", "%s/repos/%s/%s/releases/tags/%s"
+                           % (API, owner, repo_name, release_tag), token)
+                log("Release %s 已存在，复用: %s"
+                    % (release_tag, rel.get("html_url", "")))
+            except SystemExit:
+                problems.append("Release 发布失败：%s" % str(e)[:200])
+                log("!! Release 发布失败（可到网页 Releases 页面手动补）：%s"
+                    % str(e)[:200])
+                rel = None
+        if rel is not None:
+            if with_exe:
+                if exe:
+                    try:
+                        upload_asset(owner, repo_name, token, rel["id"], exe, log=log)
+                    except Exception as ex:
+                        problems.append("exe 附件上传失败：%s" % str(ex)[:200])
+                        log("!! exe 附件上传失败：%s" % ex)
+                else:
+                    problems.append("exe 未打包成功，附件未上传")
+            else:
+                log("(未开启「打包 exe」，本次只发 Release、不带附件)")
+    elif with_exe:
+        log("!! 勾了打包 exe 但没给 Release tag —— exe 只能作为 Release 附件上传")
+        problems.append("没有 Release tag：exe 未上传")
 
     url = "https://github.com/%s/%s" % (owner, repo_name)
     log("")
+    if problems:
+        log("!! 代码已上传，但有 %d 项未完成：" % len(problems))
+        for p in problems:
+            log("   - " + p)
+        log("仓库: " + url)
+        raise PartialUpload(url, problems)
     log("完成  " + url)
     return url
 
@@ -458,12 +601,23 @@ def main():
         print("  合计 %d 个文件 / %.1f KB" % (len(FILES), tot / 1024.0))
         return
 
+    # 要传 exe 就必然得有 Release（GitHub 附件只能挂在 Release 上）
+    if args.with_exe and not args.release:
+        args.release = default_release_tag()
+        print("未指定 --release；为了让 exe 能挂上去，自动使用 tag: %s" % args.release)
+
     if not args.token:
         raise SystemExit("需要 --token 或环境变量 GITHUB_TOKEN")
 
-    do_upload(args.token, args.repo, args.message, public=not args.private,
-              release_tag=(args.release or None), release_notes=args.release_notes,
-              with_exe=args.with_exe, branch=args.branch)
+    try:
+        do_upload(args.token, args.repo, args.message, public=not args.private,
+                  release_tag=(args.release or None), release_notes=args.release_notes,
+                  with_exe=args.with_exe, branch=args.branch)
+    except PartialUpload as e:
+        print()
+        print(str(e))
+        print("仓库: %s" % e.url)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

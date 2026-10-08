@@ -132,7 +132,15 @@ class Uploader(tk.Tk):
 
     # ---------- 日志 ----------
     def _log(self, s=""):
-        self.q.put(("log", str(s)))
+        s = str(s)
+        self.q.put(("log", s))
+        # 落盘 —— 原来只在文本框，关窗就没了，出问题无从追查
+        try:
+            with open(os.path.join(HERE, "gh_upload.log"), "a",
+                      encoding="utf-8") as fh:
+                fh.write(s + "\n")
+        except Exception:
+            pass
 
     def _pump(self):
         try:
@@ -147,6 +155,18 @@ class Uploader(tk.Tk):
                     self.btn.configure(state="normal")
                     self.status.configure(text="完成", foreground="#16A34A")
                     messagebox.showinfo("上传完成", data)
+                elif kind == "warn":
+                    head, url = data
+                    self.btn.configure(state="normal")
+                    self.status.configure(text="部分完成", foreground="#D97706")
+                    self._log("")
+                    self._log("========== 部分完成 ==========")
+                    self._log(head)
+                    self._log("仓库: %s" % url)
+                    messagebox.showwarning(
+                        "部分完成",
+                        "%s\n\n仓库已更新（代码已推送），但上面这些没做完。\n%s"
+                        % (head[:700], url))
                 elif kind == "err":
                     head, tb = data if isinstance(data, tuple) else (data, "")
                     self.btn.configure(state="normal")
@@ -198,6 +218,10 @@ class Uploader(tk.Tk):
         msg = self.v_msg.get().strip()
         tag = self.v_tag.get().strip()
         public = (self.v_pub.get() == 1)
+        # 勾了"打包 exe"却没填 tag -> 自动补一个，而不是静默丢掉 exe
+        if self.v_exe.get() and not tag:
+            tag = gh_upload.default_release_tag()
+            self.v_tag.set(tag)
         if not token:
             messagebox.showwarning("缺 Token", "先填 GitHub Token（勾 repo 权限那个）。")
             return
@@ -229,6 +253,8 @@ class Uploader(tk.Tk):
                                           release_notes=msg,
                                           with_exe=bool(self.v_exe.get() and tag))
                 self.q.put(("done", url))
+            except gh_upload.PartialUpload as e:
+                self.q.put(("warn", (str(e), e.url)))
             except SystemExit as e:
                 self.q.put(("err", (str(e), "")))
             except Exception as e:
