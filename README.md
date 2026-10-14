@@ -13,7 +13,171 @@
 （剖切面、场计算器电流积分、OhmicLoss 扫描、矩阵提取与集总等效）做成批量一键操作，
 并且**全程保护已求解的结果文件**。
 
+> ⚠️ **第一次用？先读下面这一节** —— 它依赖 PyAEDT 与一个正在运行的 Ansys AEDT，
+> 前置条件（Ansys 环境、PyAEDT 配置、需要哪些 wheel、Python 环境）都写全了。
+
 ---
+
+## 🧰 前置条件（Prerequisites）—— 先读这一节
+
+本程序的 AEDT 相关功能**依赖 PyAEDT**（Ansys 官方 Python SDK）**与一个正在运行的 Ansys AEDT**。
+下面按「装什么 → 怎么配 → 怎么验」一次讲全。只想用 `matrix等效` 那个离线 tab 的话，**直接跳到 §8**。
+
+### 1. 先搞清楚：这里有两个解释器
+
+GUI 在拉起后端任务时是**另起子进程**跑的，所以「跑界面的 Python」和「连 AEDT 的 Python」可以是两个。
+
+| 角色 | 必须具备 | 干什么 | 不需要 |
+|---|---|---|---|
+| **GUI 进程** | Python + **tkinter** + numpy + matplotlib + pillow | 界面、柱状图、matrix 等效离线计算 | ❌ PyAEDT |
+| **后端进程** | Python + **PyAEDT** + numpy | 连 AEDT：扫描 / OhmicLoss / 电流积分 / 剖面 / 场图 / 温度 | ❌ tkinter |
+
+- 两者**可以合并**成一个解释器（同时装 tkinter + pyaedt 即可）。
+- 但 venv 只带 pip/setuptools，**默认没有 tkinter** —— 所以「用官方安装包建 venv」
+  会天然形成**两个解释器**的形态。本项目默认就是这个形态：
+  GUI 用系统 Python（有 tkinter），后端指向 `env\Scripts\python.exe`（有 PyAEDT）。
+- 🔴 **别试图用一个**：把 GUI 也用 `env\Scripts\python.exe` 启动会直接报 `No module named 'tkinter'`。
+
+### 2. 版本要求
+
+| 组件 | 要求 | 本机实测（2026-10） |
+|---|---|---|
+| 操作系统 | Windows 10/11 x64 | Windows 11 26200 |
+| **Ansys AEDT** | **2021 R2 及以上** | **2026 R1**（`v261`）；另在 2023 R1 上验证过 |
+| Python | **3.9 ~ 3.13** | GUI 3.12.0（tkinter 8.6）/ 后端 3.13.14 |
+| **PyAEDT** | **≥ 0.9**（后端子进程用） | **1.4.0** |
+| numpy | ≥ 1.24 | 2.5.2 |
+| matplotlib | ≥ 3.5（柱状图必需） | 3.11.1 |
+| pillow | 任意（侧边栏图标，缺了图标空白） | 12.3.0 |
+
+> AEDT 学生版 / 个人学习版（PLE）**可用** —— 本机用的就是 PLE 许可。
+
+### 3. 装 Ansys AEDT
+
+1. 到 <https://www.ansys.com/> 的 **Ansys Electronics Desktop** 下载页获取安装包。
+2. 安装后目录形如：
+   ```
+   D:\Program Files\ANSYS Inc\v261\AnsysEM\ansysedt.exe
+   ```
+   `v` 后面的三位数 = 版本：`v251` = 2025 R1、`v261` = 2026 R1。
+3. 启动一次 AEDT，随便开一个 Maxwell 3D 工程、画个圆能成功 —— 说明许可没问题。
+4. **确认 gRPC 端口**：本项目按 **50051** 连（AEDT 的默认 gRPC 端口）。
+   连不上的排查顺序：
+   - 先确认 AEDT **正在运行** —— 本项目**不会**替你拉起 AEDT 窗口；
+   - 探一下端口在不在听（输出 `0` = 通）：
+     ```bash
+     python -c "import socket;s=socket.socket();s.settimeout(2);print(s.connect_ex(('127.0.0.1',50051)))"
+     ```
+   - 端口不一致 → **两个文件都要改**：`aedt_gui.py` 和 `aedt_env.py` 里**各有一个**
+     `GRPC_PORT`（前者是字符串，传给后端子进程；后者是整数，给 PyAEDT 用）。只改一处会出现「界面按 50051 发、后端连别的端口」。
+
+### 4. 🔴 改 `aedt_env.py` 适配你的 AEDT（换机器最容易漏的一步）
+
+PyAEDT 是通过 **`ANSYSEM_ROOT<版本号>` / `AWP_ROOT<版本号>` 环境变量或注册表**去发现 AEDT 的。
+本项目为了可控，在 `aedt_env.py` 顶部**显式写死**了这两项：
+
+```python
+AEDT_VERSION = "2026.1"                                       # 你的 AEDT 版本
+AEDT_ROOT    = r"D:\Program Files\ANSYS Inc\v261\AnsysEM"     # 你的安装路径
+GRPC_PORT    = 50051
+```
+
+连上之前请把它们改成你机器上的实际值（`connect()` 会自动 `ANSYSEM_ROOT261` 塞进环境）。
+
+> 路径/版本写错的典型症状：PyAEDT 拼出不存在的 `...\build_output\64Release\PyDesktopPlugin.dll`
+> 然后崩在导入阶段。`aedt_env.py` 里还带了一个 `fix_env()`，会清掉指向已删目录的
+> 旧版残留变量（如 `ANSYSEM_ROOT231`）—— 如果你机器上装过多个版本，这个机制值得保留。
+
+### 5. 配 PyAEDT（装哪些 wheel）
+
+PyAEDT 是**纯 pip 包**，不需要单独装 Ansys Python SDK；它是靠 gRPC 去驱动你已装好的 AEDT。
+
+```bash
+# 建议用 venv，别往系统 Python 里塞
+py -3.13 -m venv env
+env\Scripts\python.exe -m pip install -U pip
+
+# 装 PyAEDT + numpy（国内加清华镜像快很多；失败会自动回落官方源，见 install.py）
+env\Scripts\python.exe -m pip install pyaedt numpy -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+**pyaedt 会自动带下来这些 wheel（不用手装）**：
+
+| wheel | 作用 | 本机版本 |
+|---|---|---|
+| `ansys-tools-common` | Ansys 公共工具 | 0.5.2 |
+| `grpcio` / `protobuf` | 与 AEDT 的 gRPC 通信 | 1.83.0 / 6.33.6 |
+| `pyedb`（+`ansys-edb-core`/`ansys-api-edb`） | EDB / 版图 | 0.3.3 / 0.3.2 |
+| `pydantic` / `jsonschema` | 参数与 schema 校验 | 2.x / 4.x |
+| `psutil` | 找 AEDT 进程 | 7.2.2 |
+| `pyyaml` / `tomli-w` / `defusedxml` | 配置解析 | — |
+| `numpy` | 数值 | 2.5.2 |
+
+**GUI 侧还要装三样**（`pyaedt` 不带它们 —— 注意装到**「跑界面的那个解释器」**上，
+不是 `env\`；两者是同一个解释器时就装一起）：
+
+```bash
+# 下面用系统 Python 举例，换成你自己的 GUI 解释器路径
+py -3.12 -m pip install numpy matplotlib pillow
+```
+
+> 若你选择「一个解释器通吃」（同时有 tkinter + pyaedt），那就把
+> `pyaedt numpy matplotlib pillow` 一次性装到它上面，`aedt_gui_config.json` 也指向它。
+
+**不用装的**：`pyaedt[graphics]` 那一坨（`pyvista` / `vtk` / `frmesh`…）。本项目不做 3D 渲染，
+柱状图走 matplotlib。同理 `pyaedt[dotnet]` / `[jupyter]` / `[all]` 都用不上。
+
+> `aedt_gui.py` / `indcalc_core.py` 遇到缺 matplotlib 或 pillow **不会崩**，只会降级
+> （柱状图退化成 Canvas、侧边栏图标空白）—— 但建议装上。
+
+### 6. 把 GUI 与后端接起来
+
+**方式 A：一键（新机器推荐）**
+
+```bash
+双击 install.bat          # 或 python install.py
+```
+
+它会依次：① 检查 Python≥3.9 与 tkinter → ② 建 `env\` → ③ 升 pip →
+④ 装 `numpy + pyaedt`（可选「完整 / 最小 / 跳过」）→ ⑤ 写 `aedt_gui_config.json`
+把后端解释器指到 `env\Scripts\python.exe` → ⑥ 建桌面快捷方式。
+
+**方式 B：手动**：GUI 顶部 **「环境设置」** 填后端解释器完整路径，例如
+```
+E:\AI_workspace\pyaedt\env\Scripts\python.exe
+```
+它会存进 `aedt_gui_config.json`，下次自动带出。
+
+### 7. 连上之后怎么验（30 秒）
+
+```bash
+# ① 后端解释器：能 import pyaedt 吗（纯离线，不连 AEDT）
+env\Scripts\python.exe -c "import sys, pyaedt, numpy; print(sys.version.split()[0], pyaedt.__version__, numpy.__version__)"
+
+# ② GUI 解释器：tkinter + 画图 + 图标依赖齐不齐
+py -3.12 -c "import tkinter, numpy, matplotlib, PIL; print('gui deps ok')"
+```
+
+③ **打开 AEDT** → 打开目标工程 → 把要处理的设计**点成激活设计**
+   → GUI 里点 **「扫描当前设计」**。
+   能列出 copper 实体 / 场计算器变量 = 链路通了。
+
+④ 报 `gRPC 端口 50051 没有监听` → AEDT 没开或端口不对（见 §3）；
+   报 `No module named 'tkinter'` → 用错解释器了（见 §1）；
+   报 `No module named 'pyaedt'` → 后端解释器指错了（见 §6）；
+   报 `PyDesktopPlugin.dll` → `aedt_env.py` 的版本/路径不对（见 §4）。
+
+### 8. 只想用「matrix等效」（离线那半）
+
+那个 tab 是**纯 numpy 离线计算**：不连 AEDT、不需要 PyAEDT、不需要任何许可。
+
+```bash
+pip install numpy        # 就这一条
+```
+
+把结果目录里的 `*_PAR*.sd`，或 Maxwell 导出的矩阵文本拷过去就能算。
+出差带台没装 Ansys 的笔记本照样用。
+
 
 ## 📸 界面
 
@@ -80,13 +244,8 @@ PyAEDT 的高层 API（`modeler.section()` / `separate_bodies()`）内部硬编�
 
 ## 🛠 环境要求
 
-| 组件 | 说明 |
-|---|---|
-| 操作系统 | Windows（AEDT 只在 Windows 上跑） |
-| Python | 3.9+，**需带 tkinter** |
-| Ansys AEDT | 2021 R2 及以上（本项目在 2023 R1 / 2026 R1 上验证过） |
-| PyAEDT | 0.7+（只后端子进程需要；GUI 主进程不依赖） |
-| numpy | 仅 matrix等效 tab 需要 |
+版本、wheel 清单、`aedt_env.py` 适配、双解释器关系 —— 全部在文首
+**「🧰 前置条件」** 一节（就在文首），这里不再重复。
 
 ---
 
@@ -97,9 +256,9 @@ PyAEDT 的高层 API（`modeler.section()` / `separate_bodies()`）内部硬编�
 git clone https://github.com/LeeLeeLeez/maxwell-post-gui.git
 cd maxwell-post-gui
 
-# 2. 装依赖（GUI 本体零依赖，tkinter 随 Python 附带）
-pip install numpy            # matrix等效 tab 需要
-pip install pyaedt           # 后端子进程需要
+# 2. 装依赖（完整说明见文首 §5）
+pip install numpy matplotlib pillow   # GUI 侧：matrix等效 + 柱状图 + 侧边栏图标
+pip install pyaedt                    # 后端侧：连 AEDT（自带 grpcio/protobuf 等）
 
 # 3. 启动
 python aedt_gui.py
@@ -113,7 +272,7 @@ pythonw aedt_gui.py
 3. 切到对应 Tab 执行操作。
 
 > 后端子进程通过 gRPC 与 AEDT 通信，默认端口 `50051`。
-> 若改了端口，改 `aedt_gui.py` 里的 `GRPC_PORT`。
+> 若改了端口，`aedt_gui.py` 与 `aedt_env.py` 里**两处 `GRPC_PORT` 都要改**。
 
 ---
 
@@ -124,7 +283,7 @@ pythonw aedt_gui.py
 
 ```bash
 # 新电脑上
-git clone https://github.com/LeeLeeLez/maxwell-post-gui.git
+git clone https://github.com/LeeLeeLeez/maxwell-post-gui.git
 cd maxwell-post-gui
 pip install -r requirements.txt
 python aedt_gui.py
@@ -141,7 +300,7 @@ python aedt_gui.py
 |---|---|
 | **解释器路径** | GUI 默认找同目录 `env\Scripts\python.exe`。新机器多半没有，启动后到顶部「环境设置」里手动指定装了 PyAEDT 的那个 `python.exe` |
 | **AEDT 已在运行** | 先打开 AEDT、打开目标工程并把要处理的设计设为激活，再点「扫描当前设计」 |
-| **gRPC 端口** | 默认 `50051`。AEDT 侧不一致时改 `aedt_gui.py` 里的 `GRPC_PORT` |
+| **gRPC 端口** | 默认 `50051`。不一致时改 `aedt_gui.py` 和 `aedt_env.py` 里**两处** `GRPC_PORT` |
 
 ### 只用 matrix等效 的话
 

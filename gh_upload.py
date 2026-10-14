@@ -127,6 +127,47 @@ def _net_error_is_retryable(e):
     return isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError,
                           socket.timeout, ssl.SSLError, OSError))
 
+
+def _describe_http_error(code, url, detail):
+    """把常见 HTTP 错误翻成「照着做」的指引。
+
+    原来只有 `[HTTP 401] <url>` + 一坨 JSON —— Token 过期是这里最常见的 401，
+    但用户看不出该去重新生成 token（2026-10-14 实际踩到）。
+    """
+    head = "[HTTP %d] %s" % (code, url)
+    if code == 401:
+        return (head + "\n\n"
+                "★ Token 无效或已过期（Bad credentials）。\n"
+                "  去重新生成一个 classic token（勾 repo，别设过期）：\n"
+                "      https://github.com/settings/tokens/new?scopes=repo\n"
+                "  生成后填进上传窗口，并勾上「记住 Token」覆盖旧的。\n"
+                "  检查当前 token 是否还有效：\n"
+                "      python -c \"import urllib.request as u;"
+                "r=u.Request('https://api.github.com/user');"
+                "r.add_header('Authorization','Bearer 你的token');"
+                "r.add_header('User-Agent','x');print(u.urlopen(r).status)\"\n\n"
+                "原始响应：%s" % detail)
+    if code == 403:
+        return (head + "\n\n"
+                "★ 权限不足或被限流。\n"
+                "  · 响应含 'rate limit' -> 等一会儿再试（匿名 60 次/小时）。\n"
+                "  · 否则是 token 权限不够：推代码要 **Contents: Read and write**；\n"
+                "    建新仓库还要 Administration（fine-grained token 容易漏配，"
+                "改勾 repo 的 classic token 最省事）。\n\n"
+                "原始响应：%s" % detail)
+    if code == 404:
+        return (head + "\n\n"
+                "★ 仓库或资源不存在，或当前 token 看不到它。\n"
+                "  · 确认 owner / 仓库名拼写；\n"
+                "  · 私有仓库要用能看到它的 token。\n\n"
+                "原始响应：%s" % detail)
+    if code == 422:
+        return (head + "\n\n"
+                "★ 请求被拒绝（常见：同名 Release tag 已存在、同名附件已存在、"
+                "或空仓库调 Git Data API）。\n\n"
+                "原始响应：%s" % detail)
+    return head + "\n" + detail
+
 # 要发布的文件（相对本脚本目录）。新增文件在这里加一行即可。
 FILES = [
     "README.md",
@@ -184,7 +225,7 @@ def _req(method, url, token, data=None, allow404=False):
                 _backoff(attempt, "HTTP %d" % e.code)
                 continue
             detail = e.read().decode("utf-8", "replace")[:400]
-            raise SystemExit("[HTTP %d] %s\n%s" % (e.code, url, detail))
+            raise SystemExit(_describe_http_error(e.code, url, detail))
         except Exception as e:
             last = e
             if _net_error_is_retryable(e) and attempt < _RETRIES:
@@ -386,7 +427,7 @@ def upload_asset(owner, repo_name, token, release_id, path, log=print):
                 last = e
                 _backoff(attempt, "HTTP %d" % e.code)
                 continue
-            raise RuntimeError("[HTTP %d] %s" % (e.code, detail))
+            raise RuntimeError(_describe_http_error(e.code, url, detail))
         except Exception as e:
             last = e
             if _net_error_is_retryable(e) and attempt < _RETRIES:

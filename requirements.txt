@@ -6,17 +6,30 @@
 # 只用到「matrix等效」tab 的话，装 numpy 就够了，
 # 甚至可以不用 AEDT —— 那个 tab 是纯 numpy 离线算的。
 
-# ---------- GUI 本体 ----------
-# tkinter：Python 官方安装包自带（Windows 安装时确保勾选了 "tcl/tk and IDLE"）
-# numpy  ：matrix等效 tab 的集总计算用（长度碰 reverse / T 型等效 / 副边均流）
-numpy>=1.24
+# ⚠️ 注意本程序是「双解释器」结构，见 README 文首《🧰 前置条件》§1：
+#     GUI  进程 -> 需要 tkinter（Python 官方安装包自带）
+#     后端 进程 -> 需要 pyaedt（GUI 顶部「环境设置」里指定它的 python.exe）
+#   两者可以合并成一个解释器；但用官方安装包建的 venv 默认没有 tkinter，
+#   所以本机默认是分开的（GUI=系统 Python，后端=env\Scripts\python.exe）。
 
-# ---------- AEDT 相关 tab ----------
+# ---------- GUI 本体 ----------
+# numpy      ：matrix等效 tab 的集总计算（逆电感消去 / T 型等效 / 副边均流）
+# matplotlib ：损耗柱状图（缺了会降级成 Canvas 画）
+# pillow     ：侧边栏矢量图标（缺了图标空白）
+numpy>=1.24
+matplotlib>=3.5
+pillow
+
+# ---------- AEDT 相关 tab（只后端子进程需要） ----------
 # 扫描 / OhmicLoss / 电流积分 / 剖面 / 场计算器 / 体积排序 / 场图 / 温度赋值
-# 这些是通过子进程调 PyAEDT 完成的，需要装下面这个。
-# 本机验证过的组合：pyaedt 1.4.0 + Ansys AEDT 2026 R1 + Python 3.13
+# 本机验证过的组合：pyaedt 1.4.0 + Ansys AEDT 2026 R1 + Python 3.13.14
+#
+# 装完还要改 aedt_env.py 顶部的 AEDT_VERSION / AEDT_ROOT 来匹配你的 AEDT
+# （PyAEDT 靠 ANSYSEM_ROOT<版本> 发现 AEDT）—— 见 README §4。
 pyaedt>=0.9
 
-# 附带的（pyaedt 会自己拉，一般不用手写）：
-#   grpcio   —— 与 AEDT 的 gRPC 通信（本机 1.83.0）
-#   protobuf —— （本机 6.33.6）
+# 下面这些 pyaedt 会自己拉，一般不用手写（本机实测版本）：
+#   ansys-tools-common 0.5.2 / grpcio 1.83.0 / protobuf 6.33.6
+#   pyedb 0.75+ / pydantic 2.x / psutil 7.2.2 / pyyaml / defusedxml
+#
+# 不需要：pyaedt[graphics]（pyvista/vtk…）、pyaedt[dotnet]、pyaedt[jupyter]
