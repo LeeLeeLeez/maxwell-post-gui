@@ -1,9 +1,13 @@
 @echo off
 cd /d "%~dp0"
 set PYTHONPATH=
-rem Keep the console open so tracebacks are visible. Use run_aedt_gui.bat for daily use.
-where python >nul 2>nul && (python "%~dp0aedt_gui.py" & goto :end)
+rem Console launcher: keeps the window open so tracebacks are visible.
+where py >nul 2>nul && (py -3.12 "%~dp0aedt_gui.py" & goto :end)
 where py >nul 2>nul && (py -3 "%~dp0aedt_gui.py" & goto :end)
-echo [ERROR] Python not found.
+if exist "C:\Users\admin\AppData\Local\Programs\Python\Python312\python.exe" (
+    "C:\Users\admin\AppData\Local\Programs\Python\Python312\python.exe" "%~dp0aedt_gui.py"
+    goto :end
+)
+echo [ERROR] No Python with tkinter found.
 :end
 pause

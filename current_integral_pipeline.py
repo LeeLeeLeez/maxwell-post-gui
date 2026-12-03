@@ -49,10 +49,11 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from aedt_env import connect, disconnect, AEDT_VERSION   # noqa: E402
+import tempfile                                          # noqa: E402
 from section_cs import (                                 # noqa: E402
     PLANE_INFO, AXIS_NAME, OLD_PREFIX,
-    obj_map, model_flag, rename, drop_var, exprs,
-    diff_results, do_one,
+    obj_map, model_flag, rename, drop_var, drop_vars_batch, exprs,
+    diff_results, do_one, _sheet_objs,
 )
 
 JUNK_PREFIX = ("Calculator Expressions Plot", "Calculator Expressions Table")
@@ -245,20 +246,189 @@ def all_reports(m3d):
 
 
 def cleanup_junk(m3d, keep):
-    """删掉 get_solution_data() 偷偷建的 Calculator Expressions Plot/Table。"""
+    """一次性批量删掉 get_solution_data() 偷偷建的 Calculator Expressions Plot/Table。"""
+    junk = [n for n in all_reports(m3d)
+            if n not in keep and n.startswith(JUNK_PREFIX)]
+    if not junk:
+        return []
     gone = []
-    for n in all_reports(m3d):
-        if n in keep:
-            continue
-        if n.startswith(JUNK_PREFIX):
-            try:
-                m3d.post.delete_report(n)
-                gone.append(n)
-            except Exception as e:
-                print("   [警告] 删除垃圾报表 %s 失败: %s" % (n, str(e)[:80]))
+    try:
+        oRep = m3d.odesign.GetModule("ReportSetup")
+        oRep.DeleteReports(junk)
+        now = set(all_reports(m3d))
+        gone = [n for n in junk if n not in now]
+        rem = [n for n in junk if n in now]
+    except Exception:
+        rem = list(junk)
+    for n in rem:
+        try:
+            m3d.post.delete_report(n)
+            gone.append(n)
+        except Exception as e:
+            print("   [警告] 删除垃圾报表 %s 失败: %s" % (n, str(e)[:80]))
     if gone:
         print("   已清理垃圾报表: %s" % gone)
     return gone
+
+
+def _export_report_series(m3d, report, expr_list):
+    """直接从刚建好的 Maxwell 报表 ExportToFile 导出 CSV 并解析 sweeps/series。
+
+    避免再调一次 get_solution_data() 把全部表面积分×相位数重复算两遍。
+    """
+    oRep = m3d.odesign.GetModule("ReportSetup")
+    tmp_csv = os.path.join(tempfile.gettempdir(), "_aedt_isec_export.csv")
+    if os.path.exists(tmp_csv):
+        try:
+            os.remove(tmp_csv)
+        except OSError:
+            pass
+    oRep.ExportToFile(report, tmp_csv, False)
+    try:
+        with open(tmp_csv, encoding="utf-8", errors="replace") as fh:
+            lines = [ln.rstrip("\r\n") for ln in fh if ln.strip()]
+    finally:
+        try:
+            os.remove(tmp_csv)
+        except OSError:
+            pass
+    if len(lines) < 2:
+        raise RuntimeError("报表导出为空（%d 行）" % len(lines))
+
+    def _split(ln):
+        sep = "\t" if "\t" in ln else ","
+        return [c.strip().strip('"') for c in ln.split(sep)]
+
+    heads = _split(lines[0])
+    rows = [_split(ln) for ln in lines[1:]]
+    if not heads or not rows:
+        raise RuntimeError("表头/数据解析失败")
+
+    # 匹配每个表达式所在列（表头可能带单位/变体后缀，如 'I_sec_2 []' 或 'I_sec_2 [] - Freq=...'）
+    col_map = {}
+    for j in range(1, len(heads)):
+        h0 = heads[j].split()[0].strip()
+        if h0 in expr_list and h0 not in col_map:
+            col_map[h0] = j
+    miss = [e for e in expr_list if e not in col_map]
+    if miss:
+        raise RuntimeError("导出 CSV 缺少列: %s" % miss[:5])
+
+    sweeps = [to_float(r[0]) for r in rows]
+    series = {}
+    for e in expr_list:
+        j = col_map[e]
+        series[e] = [to_float(r[j]) if j < len(r) else float("nan") for r in rows]
+    return sweeps, series
+
+
+def _batch_create_isec_exprs(d, pname, dname, oFR, pairs, scalar):
+    """通过 .clc + LoadNamedExpressions 一次性批量导入全部 I_sec_* 表达式。
+
+    pairs = [(obj, varname, keep_sheet), ...]
+    返回 {varname: expr_str}（仅含校验完全匹配的项）。
+    """
+    if not pairs:
+        return {}
+    clc_path = os.path.join(tempfile.gettempdir(), "aedt_pipe_isec.clc")
+    py_path = os.path.join(tempfile.gettempdir(), "aedt_pipe_isec.py")
+    out_path = os.path.join(tempfile.gettempdir(), "aedt_pipe_isec_out.txt")
+    names = [vn for _, vn, _ in pairs]
+    with open(clc_path, "w", encoding="utf-8") as fh:
+        for _obj, vn, keep in pairs:
+            fh.write("$begin 'Named_Expression'\n")
+            fh.write("\tName('%s')\n" % vn)
+            fh.write("\tFundamental_Quantity('J')\n")
+            fh.write("\tOperation('%s')\n" % scalar)
+            fh.write("\tScalar_Function(FuncValue='Phase')\n")
+            fh.write("\tOperation('AtPhase')\n")
+            fh.write("\tEnterSurface('%s')\n" % keep)
+            fh.write("\tOperation('SurfaceValue')\n")
+            fh.write("\tOperation('Integrate')\n")
+            fh.write("$end 'Named_Expression'\n")
+    script = (
+        "# -*- coding: utf-8 -*-\n"
+        "PNAME = %r\nDNAME = %r\nCLC = %r\nNAMES = %r\nOUT = %r\n"
+        "f = open(OUT, 'w')\n"
+        "try:\n"
+        "    oProj = None\n"
+        "    for p in oDesktop.GetProjects():\n"
+        "        if str(p.GetName()) == PNAME:\n"
+        "            oProj = p\n"
+        "            break\n"
+        "    if oProj is None:\n"
+        "        oProj = oDesktop.GetActiveProject()\n"
+        "    oDes = oProj.GetChildObject(DNAME)\n"
+        "    oFR = oDes.GetModule('FieldsReporter')\n"
+        "    oFR.LoadNamedExpressions(CLC, 'Fields', NAMES)\n"
+        "    f.write('OK')\n"
+        "except Exception as e:\n"
+        "    f.write('ERR:' + str(e)[:160])\n"
+        "f.close()\n"
+    ) % (pname, dname, clc_path, names, out_path)
+    with open(py_path, "w", encoding="utf-8") as fh:
+        fh.write(script)
+    try:
+        d.odesktop.RunScript(py_path)
+    except Exception:
+        pass
+    got_map = {}
+    for e in exprs(oFR):
+        k = e.split("=")[0].strip()
+        got_map[k] = e
+    verified = {}
+    for _obj, vn, keep in pairs:
+        want = "%s = Integrate(Surface(%s), AtPhase(%s(<Jx,Jy,Jz>), Phase))" % (
+            vn, keep, scalar)
+        if got_map.get(vn) == want:
+            verified[vn] = want
+    return verified
+
+
+def _batch_rename_sheets(d, pname, dname, ed, pairs):
+    """批量给旧剖面片加 OLD_ 前缀：>=2 个时一次 IronPython RunScript 完成，残留项回退 gRPC。"""
+    if not pairs:
+        return
+    if len(pairs) >= 2:
+        py_path = os.path.join(tempfile.gettempdir(), "aedt_pipe_ren.py")
+        script = (
+            "# -*- coding: utf-8 -*-\n"
+            "PNAME = %r\nDNAME = %r\nPAIRS = %r\n"
+            "oProj = None\n"
+            "for p in oDesktop.GetProjects():\n"
+            "    if str(p.GetName()) == PNAME:\n"
+            "        oProj = p\n"
+            "        break\n"
+            "if oProj is None:\n"
+            "    oProj = oDesktop.GetActiveProject()\n"
+            "oDes = oProj.GetChildObject(DNAME)\n"
+            "ed = oDes.SetActiveEditor('3D Modeler')\n"
+            "for old, new in PAIRS:\n"
+            "    try:\n"
+            "        ed.ChangeProperty(['NAME:AllTabs', ['NAME:Geometry3DAttributeTab',"
+            " ['NAME:PropServers', old], ['NAME:ChangedProps', ['NAME:Name', 'Value:=', new]]]])\n"
+            "    except Exception:\n"
+            "        pass\n"
+        ) % (pname, dname, pairs)
+        with open(py_path, "w", encoding="utf-8") as fh:
+            fh.write(script)
+        try:
+            d.odesktop.RunScript(py_path)
+        except Exception:
+            pass
+        now_sh = _sheet_objs(ed)
+        for old, new in pairs:
+            if new in now_sh:
+                print("  改名 %-34s -> %-40s OK (批量)" % (old, new))
+            else:
+                ok, msg = rename(ed, old, new)
+                print("  改名 %-34s -> %-40s %s"
+                      % (old, new, "OK" if ok else "失败: " + msg))
+        return
+    for old, new in pairs:
+        ok, msg = rename(ed, old, new)
+        print("  改名 %-34s -> %-40s %s"
+              % (old, new, "OK" if ok else "失败: " + msg))
 
 
 def plot_png(path, sweeps, series, title):
@@ -329,7 +499,11 @@ def main():
     except Exception:
         pass
 
-    objects = [s.strip() for s in args.objects.split(",") if s.strip()]
+    _raw_objs = (args.objects or "").strip()
+    if _raw_objs.startswith("@") and os.path.isfile(_raw_objs[1:]):
+        with open(_raw_objs[1:], "r", encoding="utf-8", errors="replace") as _fh:
+            _raw_objs = _fh.read().replace("\n", ",")
+    objects = [s.strip() for s in _raw_objs.split(",") if s.strip()]
     if not objects:
         print("!! --objects 为空")
         return 2
@@ -423,42 +597,118 @@ def main():
             ok_list = [(o, v, "") for o, v in zip(objects, varnames)]
             print("表达式齐全: %s" % ", ".join(varnames))
         else:
-            # ================= 步骤 1/4：清旧（改名 + 删变量） =================
+            # ================= 步骤 1/4：清旧（批量改名 + 单次数组删变量） =================
             print("=" * 74)
-            print("步骤 1/4  清理旧剖面与旧变量（改名 / 删表达式，不动结果）")
-            for obj, varname in zip(objects, varnames):
+            print("步骤 1/4  清理旧剖面与旧变量（批量改名 / 单次数组删表达式，不动结果）")
+            ren_pairs = []
+            for obj in objects:
                 olds = sorted(n for n in baseline
                               if n.startswith(obj + "_Section")
                               and not n.startswith(OLD_PREFIX))
                 for o in olds:
-                    new = OLD_PREFIX + o
-                    ok, msg = rename(ed, o, new)
-                    print("  改名 %-34s -> %-40s %s"
-                          % (o, new, "OK" if ok else "失败: " + msg))
-                have = [e.split("=")[0].strip() for e in exprs(oFR)]
-                if varname in have:
-                    ok, msg = drop_var(m3d.odesign, oFR, varname)
-                    print("  删变量 %-20s %s" % (varname, "OK" if ok else "失败: " + msg))
+                    ren_pairs.append((o, OLD_PREFIX + o))
+            _batch_rename_sheets(d, pname, dname, ed, ren_pairs)
+
+            have_set = set(e.split("=")[0].strip() for e in exprs(oFR))
+            to_drop = [vn for vn in varnames if vn in have_set]
+            if to_drop:
+                _t_d0 = time.time()
+                ok_d, fail_d = drop_vars_batch(m3d.odesign, oFR, to_drop)
+                for vn in ok_d:
+                    have_set.discard(vn)
+                    print("  删变量 %-20s OK (批量)" % vn)
+                for vn in fail_d:
+                    print("  删变量 %-20s 失败" % vn)
+                if len(to_drop) >= 2:
+                    print("  ⚡ 批量删旧变量 %d 个完成 (%.1f s)"
+                          % (len(ok_d), time.time() - _t_d0))
 
             if not args.no_backup:
                 backup(m3d)
 
-            # ================= 步骤 2/4：剖面 + 场计算器积分 =================
+            # ================= 步骤 2/4：剖面 + 批量场计算器积分 =================
             print("=" * 74)
             print("步骤 2/4  建 Non-model 剖面 + 场计算器电流积分")
             baseline2 = obj_map(ed)
+            known_objs = set(baseline2)
+            known_sheets = _sheet_objs(ed)
+            use_clc = (len(objects) >= 2)
             ok_list, fail_list = [], []
+            sec_ready = []
             for obj, varname in zip(objects, varnames):
                 print("  %-12s -> %s" % (obj, varname))
-                ok, keep, msg = do_one(m3d, ed, oFR, obj, plane, varname,
-                                       False, span_axis, discard="rename")
+                ok, keep, msg = do_one(
+                    m3d, ed, oFR, obj, plane, varname,
+                    False, span_axis, discard="rename",
+                    known_exprs=have_set, known_objs=known_objs,
+                    known_sheets=known_sheets, skip_calc=use_clc)
                 if ok:
-                    ok_list.append((obj, varname, keep))
-                    print("      [OK]   %s" % msg)
+                    if use_clc:
+                        sec_ready.append((obj, varname, keep))
+                    else:
+                        ok_list.append((obj, varname, keep))
+                        print("      [OK]   %s" % msg)
                 else:
                     fail_list.append((obj, msg))
                     print("      [失败] %s" % msg)
                 sys.stdout.flush()
+
+            if use_clc and sec_ready:
+                scalar = PLANE_INFO[plane]["scalar"]
+                _t_clc = time.time()
+                verified = _batch_create_isec_exprs(
+                    d, pname, dname, oFR, sec_ready, scalar)
+                if verified:
+                    print("  ⚡ .clc 批量导入 I_sec_* 表达式 %d/%d 个 (%.1f s)"
+                          % (len(verified), len(sec_ready),
+                             time.time() - _t_clc), flush=True)
+                for obj, varname, keep in sec_ready:
+                    if varname in verified:
+                        ok_list.append((obj, varname, keep))
+                        have_set.add(varname)
+                        print("      [OK]   %s" % verified[varname])
+                    else:
+                        # 仅对缺失/未校验通过项回退逐条场计算器栈创建
+                        seq = [
+                            ('CalcStack("clear")', lambda: oFR.CalcStack("clear")),
+                            ('EnterQty("J")', lambda: oFR.EnterQty("J")),
+                            ('CalcOp("%s")' % scalar,
+                             (lambda sc=scalar: (lambda: oFR.CalcOp(sc)))()),
+                            ('EnterScalarFunc("Phase")',
+                             lambda: oFR.EnterScalarFunc("Phase")),
+                            ('CalcOp("AtPhase")', lambda: oFR.CalcOp("AtPhase")),
+                            ('EnterSurf(%s)' % keep,
+                             (lambda kp=keep: (lambda: oFR.EnterSurf(kp)))()),
+                            ('CalcOp("Integrate")', lambda: oFR.CalcOp("Integrate")),
+                            ('AddNamedExpression(%s)' % varname,
+                             (lambda vn=varname: (lambda: oFR.AddNamedExpression(vn, "Fields")))()),
+                        ]
+                        err_msg = None
+                        for label, fn in seq:
+                            try:
+                                fn()
+                            except Exception as e:
+                                try:
+                                    oFR.CalcStack("clear")
+                                except Exception:
+                                    pass
+                                err_msg = "场计算器 %s 失败: %s" % (label, str(e)[:130])
+                                break
+                        if err_msg:
+                            fail_list.append((obj, err_msg))
+                            print("      [失败] %s" % err_msg)
+                        else:
+                            want = "%s = Integrate(Surface(%s), AtPhase(%s(<Jx,Jy,Jz>), Phase))" % (
+                                varname, keep, scalar)
+                            got_all = {e.split("=")[0].strip(): e for e in exprs(oFR)}
+                            if got_all.get(varname) == want:
+                                ok_list.append((obj, varname, keep))
+                                have_set.add(varname)
+                                print("      [OK]   %s" % want)
+                            else:
+                                fail_list.append((obj, "表达式校验不符: %s" % got_all.get(varname)))
+                                print("      [失败] %s 表达式校验不符" % varname)
+                    sys.stdout.flush()
 
             print("-" * 74)
             print("成功 %d / 失败 %d" % (len(ok_list), len(fail_list)))
@@ -544,24 +794,32 @@ def main():
         except Exception as e:
             print("!! 建报表失败: %s" % str(e)[:160])
 
-        # ================= 步骤 4/4：取数 + 拟合 + 清垃圾 =================
+        # ================= 步骤 4/4：直读刚建好的报表 + 拟合 =================
         print("=" * 74)
-        print("步骤 4/4  取数 / 正弦拟合 / 清理临时报表")
+        print("步骤 4/4  直读报表数据 / 正弦拟合（跳过重复积分）")
         series, sweeps = {}, []
         try:
-            sd = m3d.post.get_solution_data(
-                expressions=expr_list, setup_sweep_name=setup,
-                primary_sweep_variable=args.sweep, context="None",
-                variations=variations)
-            sweeps = [to_float(v) for v in sd.primary_sweep_values]
-            for e in expr_list:
-                got = sd.get_expression_data(e)
-                raw = got[1] if isinstance(got, (tuple, list)) else got
-                series[e] = [to_float(v) for v in raw]
-        except Exception as ex:
-            print("   [提示] 取数失败（报表已建，可手动在 Maxwell 里打开）: %s"
-                  % str(ex)[:140])
-        cleanup_junk(m3d, keep=set(have0) | {report})
+            _t_exp = time.time()
+            sweeps, series = _export_report_series(m3d, report, expr_list)
+            print("   ⚡ 报表直读 OK：%d 条曲线 × %d 个点 (%.2f s，零重复积分)"
+                  % (len(series), len(sweeps), time.time() - _t_exp))
+        except Exception as ex_exp:
+            print("   [回退] 报表直读失败 (%s)，回退 get_solution_data…"
+                  % str(ex_exp)[:110])
+            try:
+                sd = m3d.post.get_solution_data(
+                    expressions=expr_list, setup_sweep_name=setup,
+                    primary_sweep_variable=args.sweep, context="None",
+                    variations=variations)
+                sweeps = [to_float(v) for v in sd.primary_sweep_values]
+                for e in expr_list:
+                    got = sd.get_expression_data(e)
+                    raw = got[1] if isinstance(got, (tuple, list)) else got
+                    series[e] = [to_float(v) for v in raw]
+            except Exception as ex:
+                print("   [提示] 取数失败（报表已建，可手动在 Maxwell 里打开）: %s"
+                      % str(ex)[:140])
+            cleanup_junk(m3d, keep=set(have0) | {report})
 
         if series and sweeps:
             fits = {}

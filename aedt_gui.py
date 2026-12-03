@@ -71,6 +71,18 @@ def _backend(name):
 BACKEND = _backend("aedt_gui_backend.py")
 PIPELINE = _backend("current_integral_pipeline.py")
 
+
+def _arg_or_file(items, tag, sep=","):
+    """超长批量列表自动写临时文件并以 @path 传递，防止 Windows 命令行超长报错。"""
+    joined = sep.join(str(x) for x in items)
+    if len(joined) > 4000:
+        import tempfile
+        fp = os.path.join(tempfile.gettempdir(), "aedt_gui_%s_arg.txt" % tag)
+        with open(fp, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(str(x) for x in items))
+        return "@" + fp
+    return joined
+
 # matrix等效 tab 依赖: indcalc_core (纯 numpy 集总计算, 无 AEDT 依赖)。
 # 优先用 GUI 同目录副本; 缺失时回退 maxwell_matrix 原目录。
 # 回退目录：默认关闭。若 indcalc_core.py 不在 GUI 同目录，
@@ -463,6 +475,7 @@ class LeftNotebook(ttk.Frame):
         self.body.pack(side="left", fill="both", expand=True)
 
         self._build_top()
+        self._build_scroll()
 
     # ---------------------------------------------------------- 顶栏
     def _build_top(self):
@@ -479,6 +492,53 @@ class LeftNotebook(ttk.Frame):
         self.b_toggle.pack(fill="both", expand=True)
         tk.Frame(self.menu, bg=p["border"], height=1).pack(fill="x")
 
+    # ---------------------------------------------------------- 滚动容器
+    def _build_scroll(self):
+        """顶栏下面放 Canvas + 内框，实现滚轮上下滑动。
+
+        行/分组一律 pack 到 self.list_frame（内框），不再直接进 self.menu，
+        这样宽度动画（改 self.menu 的 width）和收起逻辑都不受影响。
+        """
+        p = self.p
+        self.canvas = tk.Canvas(self.menu, bg=p["menu_bg"], bd=0,
+                                highlightthickness=0, takefocus=0)
+        # 每格滚动 = 0.8 行，滚起来和列表节奏一致
+        self.canvas.configure(yscrollincrement=max(1, int(self.row_h * 0.8)))
+        self.canvas.pack(side="top", fill="both", expand=True)
+        self.list_frame = tk.Frame(self.canvas, bg=p["menu_bg"])
+        self._win = self.canvas.create_window((0, 0), window=self.list_frame,
+                                             anchor="nw")
+        self.list_frame.bind("<Configure>", self._on_list_cfg)
+        self.canvas.bind("<Configure>", self._on_canvas_cfg)
+        for w in (self.canvas, self.list_frame):
+            self._bind_wheel(w)
+
+    def _on_list_cfg(self, _e=None):
+        try:
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        except Exception:
+            pass
+
+    def _on_canvas_cfg(self, e):
+        try:
+            self.canvas.itemconfigure(self._win, width=e.width)
+        except Exception:
+            pass
+
+    def _bind_wheel(self, w):
+        """滚轮：子控件收不到时也能滚（Tk 只发给指针下的控件）。"""
+        w.bind("<MouseWheel>", self._on_wheel, add="+")
+
+    def _on_wheel(self, e):
+        d = getattr(e, "delta", 0) or 0
+        if not d:
+            return "break"
+        try:
+            self.canvas.yview_scroll(int(-d / 120), "units")
+        except Exception:
+            pass
+        return "break"
+
     # ---------------------------------------------------------- 页面
     def _add_group(self, name):
         """插入一条分组标题行（小号灰字 + 下细分隔线）。
@@ -486,7 +546,7 @@ class LeftNotebook(ttk.Frame):
         分组标题不可点击、不参与选中；收起菜单时与 tab 文字一起隐藏。
         """
         p = self.p
-        wrap = tk.Frame(self.menu, bg=p["menu_bg"])
+        wrap = tk.Frame(self.list_frame, bg=p["menu_bg"])
         # 顶部留白，让相邻两组之间视觉分层（收起态也保留，行距不跳动）
         tk.Frame(wrap, bg=p["menu_bg"], height=int(9 * SCALE)).pack(fill="x")
         lab = tk.Label(wrap, text=name, bg=p["menu_bg"], fg=p["muted"],
@@ -499,6 +559,8 @@ class LeftNotebook(ttk.Frame):
         tail = tk.Frame(wrap, bg=p["menu_bg"], height=int(4 * SCALE))
         tail.pack(fill="x")
         # [wrap, lab, rule, tail]；收起/展开都不动 pack 顺序，只改文字
+        for _w in (wrap, lab, rule, tail):
+            self._bind_wheel(_w)
         self._grp_rows.append([wrap, lab, rule, tail])
         return wrap
 
@@ -509,8 +571,8 @@ class LeftNotebook(ttk.Frame):
         text = (text or "").strip()
         self._groups_of[idx] = (group or "")
 
-        row = tk.Frame(self.menu, bg=p["menu_bg"], height=self.row_h,
-                       cursor="hand2")
+        row = tk.Frame(self.list_frame, bg=p["menu_bg"],
+                       height=self.row_h, cursor="hand2")
         row.pack(fill="x")
         row.pack_propagate(False)            # 行高不受内容影响
 
@@ -533,6 +595,7 @@ class LeftNotebook(ttk.Frame):
             wgt.bind("<Button-1>", lambda e, i=idx: self.select(i))
             wgt.bind("<Enter>", lambda e, i=idx: self._hover(i, True))
             wgt.bind("<Leave>", lambda e, i=idx: self._hover(i, False))
+            self._bind_wheel(wgt)
 
         self._rows.append([row, ind, lab_i, lab_t, text, icon])
         child.pack_forget()
@@ -655,7 +718,8 @@ class LeftNotebook(ttk.Frame):
         #    若首个条目是无标题散项，先垫一条细留白，避免与顶栏贴死
         if want and not want[0][0]:
             if self._lead_spacer is None:
-                self._lead_spacer = tk.Frame(self.menu, bg=p["menu_bg"],
+                self._lead_spacer = tk.Frame(self.list_frame,
+                                             bg=p["menu_bg"],
                                              height=int(5 * SCALE))
             self._lead_spacer.pack(fill="x")
         cur = None
@@ -1662,19 +1726,40 @@ class App:
                                    style="Danger.TButton")
         self.b_delrep.pack(side="right")
 
-        # 子 tab 3：场图（删除 = 删 FieldsReporter 场图）
+        # 子 tab 3：场图（支持批量改 Scale 与删除 FieldsReporter 场图）
         pg_fp = _sub_add("场图", "cil-view-quilt")
         self.sp_fp = StackPanel(pg_fp, left_title="全部场图",
-                                right_title="待删除（已入栈）",
+                                right_title="已入栈（待操作）",
                                 on_change=self._sync_fp, show_cu=False)
         self.sp_fp.pack(fill="both", expand=True, padx=6, pady=(4, 0))
+        ffp_sc = ttk.Frame(pg_fp)
+        ffp_sc.pack(fill="x", padx=6, pady=(4, 2))
+        ttk.Label(ffp_sc, text="批量改 Scale（当前单位，J 默认 A/m²）  Min:").pack(side="left")
+        self.v_fpsmin = tk.StringVar(value="0")
+        ttk.Entry(ffp_sc, textvariable=self.v_fpsmin, width=8).pack(side="left", padx=(2, 6))
+        ttk.Label(ffp_sc, text="Max:").pack(side="left")
+        self.v_fpsmax = tk.StringVar(value="1e8")
+        ttk.Entry(ffp_sc, textvariable=self.v_fpsmax, width=10).pack(side="left", padx=(2, 6))
+        ttk.Label(ffp_sc, text="色阶:").pack(side="left")
+        self.v_fpslvl = tk.StringVar(value="10")
+        ttk.Entry(ffp_sc, textvariable=self.v_fpslvl, width=4).pack(side="left", padx=(2, 8))
+        self.b_scalefp = ttk.Button(ffp_sc, text="批量设 Scale",
+                                    command=lambda: self.do_fplotscale("limits"),
+                                    state="disabled",
+                                    style="Accent.TButton")
+        self.b_scalefp.pack(side="left", padx=(0, 6))
+        self.b_autofp = ttk.Button(ffp_sc, text="恢复 Auto",
+                                   command=lambda: self.do_fplotscale("auto"),
+                                   state="disabled")
+        self.b_autofp.pack(side="left")
+
         ffp = ttk.Frame(pg_fp)
         ffp.pack(fill="x", padx=6, pady=(0, 6))
         self.v_fpinfo = tk.StringVar(value="未扫描")
         ttk.Label(ffp, textvariable=self.v_fpinfo,
                   style="Muted.TLabel").pack(side="left")
         self.v_fpsave = tk.BooleanVar(value=True)
-        ttk.Checkbutton(ffp, text="删除后保存工程",
+        ttk.Checkbutton(ffp, text="操作后保存工程",
                         variable=self.v_fpsave).pack(side="left", padx=12)
         self.b_delfp = ttk.Button(ffp, text="删除选中场图",
                                   command=self.do_delfplots,
@@ -1863,22 +1948,40 @@ class App:
         mr = ttk.Frame(vmatch)
         mr.pack(fill="x", padx=2)
         ttk.Label(mr, text="参考实体:").pack(side="left")
-        self.cb_ref = ttk.Combobox(mr, width=16)
-        self.cb_ref.pack(side="left", padx=4)
+        self._ref_all = []
+        self._ref_picked = False
+        self.cb_ref = ttk.Combobox(mr, width=18,
+                                   postcommand=self._on_ref_post)
+        self.cb_ref.pack(side="left", fill="x", expand=True, padx=4)
+        self.cb_ref.bind("<KeyRelease>", self._on_ref_key)
+        self.cb_ref.bind("<<ComboboxSelected>>", self._on_ref_pick)
+        self.cb_ref.bind("<Return>", lambda _e: self._do_match())
+        self.v_refhint = tk.StringVar(value="")
+        ttk.Label(mr, textvariable=self.v_refhint,
+                  style="Muted.TLabel").pack(side="left", padx=(2, 0))
         mr1b = ttk.Frame(vmatch)
         mr1b.pack(fill="x", padx=2, pady=(4, 0))
-        ttk.Label(mr1b, text="容差 ±").pack(side="left")
-        self.v_tol = tk.StringVar(value="5")
-        ttk.Entry(mr1b, textvariable=self.v_tol, width=6).pack(side="left",
-                                                               padx=4)
-        ttk.Label(mr1b, text="%").pack(side="left")
         self.v_matchvol = tk.BooleanVar(value=True)
-        ttk.Checkbutton(mr1b, text="按体积",
-                        variable=self.v_matchvol).pack(side="left",
-                                                       padx=(10, 0))
+        ttk.Checkbutton(mr1b, text="按体积", width=11,
+                        variable=self.v_matchvol).pack(side="left")
+        ttk.Label(mr1b, text="容差 ±").pack(side="left", padx=(4, 0))
+        self.v_tol = tk.StringVar(value="5")
+        _e_vtol = ttk.Entry(mr1b, textvariable=self.v_tol, width=6)
+        _e_vtol.pack(side="left", padx=4)
+        _e_vtol.bind("<Return>", lambda _e: self._do_match())
+        ttk.Label(mr1b, text="%").pack(side="left")
+
+        mr1c = ttk.Frame(vmatch)
+        mr1c.pack(fill="x", padx=2, pady=(3, 0))
         self.v_matchxy = tk.BooleanVar(value=False)
-        ttk.Checkbutton(mr1b, text="按 X/Y 坐标",
-                        variable=self.v_matchxy).pack(side="left", padx=8)
+        ttk.Checkbutton(mr1c, text="按 X/Y 坐标", width=11,
+                        variable=self.v_matchxy).pack(side="left")
+        ttk.Label(mr1c, text="容差 ±").pack(side="left", padx=(4, 0))
+        self.v_tol_xy = tk.StringVar(value="5")
+        _e_xytol = ttk.Entry(mr1c, textvariable=self.v_tol_xy, width=6)
+        _e_xytol.pack(side="left", padx=4)
+        _e_xytol.bind("<Return>", lambda _e: self._do_match())
+        ttk.Label(mr1c, text="%").pack(side="left")
         mr2 = ttk.Frame(vmatch)
         mr2.pack(fill="x", padx=2, pady=(4, 0))
         ttk.Button(mr2, text="筛选匹配实体", command=self._do_match,
@@ -1984,7 +2087,7 @@ class App:
         ttk.Checkbutton(f6, text="Vector_J",
                         variable=self.v_jvec).pack(side="left", padx=12)
         ttk.Label(f6, text="相位:").pack(side="left", padx=(12, 0))
-        self.v_jphase = tk.StringVar(value="0deg")
+        self.v_jphase = tk.StringVar(value="90deg")
         ttk.Entry(f6, textvariable=self.v_jphase, width=10).pack(side="left",
                                                                  padx=4)
         self.v_jsave = tk.BooleanVar(value=True)
@@ -1994,9 +2097,26 @@ class App:
         ttk.Checkbutton(f6, text="纯表面场图（Plot on surface only）",
                         variable=self.v_jsurface).pack(side="left",
                                                        padx=(12, 0))
+        f6s = ttk.Frame(t6)
+        f6s.pack(fill="x", padx=6, pady=(0, 4))
+        self.v_jscale = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f6s, text="固定 Scale（A/m²）",
+                        variable=self.v_jscale).pack(side="left")
+        ttk.Label(f6s, text="Min:").pack(side="left", padx=(10, 0))
+        self.v_jsmin = tk.StringVar(value="0")
+        ttk.Entry(f6s, textvariable=self.v_jsmin, width=8).pack(side="left", padx=4)
+        ttk.Label(f6s, text="Max:").pack(side="left", padx=(6, 0))
+        self.v_jsmax = tk.StringVar(value="1e8")
+        ttk.Entry(f6s, textvariable=self.v_jsmax, width=10).pack(side="left", padx=4)
+        ttk.Label(f6s, text="色阶:").pack(side="left", padx=(6, 0))
+        self.v_jslvl = tk.StringVar(value="10")
+        ttk.Entry(f6s, textvariable=self.v_jslvl, width=4).pack(side="left", padx=4)
+        ttk.Label(f6s, text="（取消勾选则保持 Auto；已有场图也可在总览→场图页批量修改）",
+                  style="Muted.TLabel").pack(side="left", padx=(8, 0))
+
         f6b = ttk.Frame(t6)
         f6b.pack(fill="x", padx=6, pady=(0, 8))
-        ttk.Label(f6b, text="场图名 = 实体名；文件夹 = Mag_J / Vector_J",
+        ttk.Label(f6b, text="场图名 = 实体名（Vector 为 实体名_V）",
                   style="Muted.TLabel").pack(side="left")
         self.b_j = ttk.Button(f6b, text="创建 J 场图",
                               command=self.do_jplot, state="disabled",
@@ -2308,6 +2428,256 @@ class App:
                    command=lambda: self.txt.delete("1.0", tk.END)).pack(
             anchor="e", padx=6, pady=(0, 4))
 
+        # ---- Tab: PCB 绕组导入全流程 · ① 绕组设计选择
+        t_flow1 = ttk.Frame(nb.body)
+        idx_flow1 = nb.add(t_flow1, text="① 绕组设计选择", icon="cil-layers",
+                           group="pcb绕组导入全流程")
+        self.flow = {}                      # 全流程的中间状态（后续步骤共用）
+        self._flow_pick = None              # (project, design)
+
+        pw_f1 = tk.PanedWindow(t_flow1, orient=tk.VERTICAL, sashwidth=6,
+                               sashrelief="flat", bg=PALETTE["bg"], bd=0)
+        pw_f1.pack(fill="both", expand=True)
+
+        top_f1 = ttk.Frame(pw_f1)
+        pw_f1.add(top_f1, minsize=240, stretch="always")
+
+        f1a = ttk.Frame(top_f1)
+        f1a.pack(fill="x", padx=8, pady=(8, 2))
+        ttk.Label(f1a, text="① 读取打开的工程，选出要导入的「纯绕组」设计",
+                  font=(FONT_FAMILY, int(11 * SCALE), "bold")).pack(side="left")
+        self.b_projlist = ttk.Button(f1a, text="读取打开的工程",
+                                     command=self.do_projlist,
+                                     style="Accent.TButton")
+        self.b_projlist.pack(side="right")
+
+        f1b = ttk.Frame(top_f1)
+        f1b.pack(fill="x", padx=8, pady=(0, 6))
+        ttk.Label(f1b,
+                  text="只列出当前 AEDT 里已打开的工程；不会新建工程、也不会切换激活设计。",
+                  style="Muted.TLabel").pack(side="left")
+
+        tvf = ttk.Frame(top_f1)
+        tvf.pack(fill="both", expand=True, padx=8, pady=(0, 6))
+        self.tv_flow = ttk.Treeview(tvf, columns=("soltype", "designtype"),
+                                    show="tree headings", height=12,
+                                    selectmode="browse")
+        self.tv_flow.heading("#0", text="工程 / 设计")
+        self.tv_flow.heading("soltype", text="求解类型")
+        self.tv_flow.heading("designtype", text="类型")
+        self.tv_flow.column("#0", width=int(380 * SCALE), anchor="w")
+        self.tv_flow.column("soltype", width=int(150 * SCALE), anchor="w")
+        self.tv_flow.column("designtype", width=int(120 * SCALE), anchor="w")
+        sb_f1 = ttk.Scrollbar(tvf, orient="vertical",
+                              command=self.tv_flow.yview)
+        self.tv_flow.configure(yscrollcommand=sb_f1.set)
+        self.tv_flow.pack(side="left", fill="both", expand=True)
+        sb_f1.pack(side="right", fill="y")
+        self.tv_flow.bind("<<TreeviewSelect>>", self._flow_on_pick)
+
+        bot_f1 = ttk.Frame(pw_f1)
+        pw_f1.add(bot_f1, minsize=150, height=170, stretch="never")
+        self.v_flow1 = tk.StringVar(
+            value="尚未选择 —— 先点右上角【读取打开的工程】")
+        ttk.Label(bot_f1, textvariable=self.v_flow1, style="Muted.TLabel",
+                  wraplength=int(820 * SCALE)).pack(anchor="w", padx=10,
+                                                    pady=(8, 4))
+        f1c = ttk.Frame(bot_f1)
+        f1c.pack(fill="x", padx=10, pady=(0, 8))
+        self.b_flow_ok = ttk.Button(f1c, text="确定：用这个设计作为绕组设计",
+                                    command=self._flow_confirm,
+                                    state="disabled",
+                                    style="Accent.TButton")
+        self.b_flow_ok.pack(side="right")
+
+        # ---- ② 材质往返（copper -> air -> copper）
+        tk.Frame(bot_f1, bg=PALETTE["border"], height=1).pack(
+            fill="x", padx=10, pady=(4, 6))
+        f1d = ttk.Frame(bot_f1)
+        f1d.pack(fill="x", padx=10, pady=(0, 8))
+        ttk.Label(f1d,
+                  text="② 材质往返：把该设计里所有 copper 实体的材质先改成 air、"
+                       "再改回 copper（强制刷新材质绑定）",
+                  font=(FONT_FAMILY, int(9.5 * SCALE))).pack(side="left")
+        self.b_matflow = ttk.Button(f1d, text="对所有 copper 执行往返",
+                                    command=self.do_matflow,
+                                    state="disabled",
+                                    style="Accent.TButton")
+        self.b_matflow.pack(side="right")
+        self.v_matsave = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f1d, text="完成后保存工程",
+                        variable=self.v_matsave).pack(side="right", padx=(0, 10))
+        f1e = ttk.Frame(bot_f1)
+        f1e.pack(fill="x", padx=10, pady=(0, 8))
+        self.v_matflow = tk.StringVar(value="尚未执行")
+        ttk.Label(f1e, textvariable=self.v_matflow, style="Muted.TLabel",
+                  wraplength=int(820 * SCALE)).pack(anchor="w")
+
+        # ---- Tab: PCB 绕组导入全流程 · ② 目标设计与对齐
+        t_flow2 = ttk.Frame(nb.body)
+        idx_flow2 = nb.add(t_flow2, text="② 目标设计 / 对齐",
+                           icon="cil-equalizer", group="pcb绕组导入全流程")
+        self._flow2_pick = None
+
+        pw_f2 = tk.PanedWindow(t_flow2, orient=tk.VERTICAL, sashwidth=6,
+                               sashrelief="flat", bg=PALETTE["bg"], bd=0)
+        pw_f2.pack(fill="both", expand=True)
+
+        top_f2 = ttk.Frame(pw_f2)
+        pw_f2.add(top_f2, minsize=170, stretch="always")
+
+        f2a = ttk.Frame(top_f2)
+        f2a.pack(fill="x", padx=8, pady=(8, 2))
+        ttk.Label(f2a, text="③ 读取设计列表，选出「目标设计」（含磁芯的那个）",
+                  font=(FONT_FAMILY, int(11 * SCALE), "bold")).pack(side="left")
+        self.b_flowlist = ttk.Button(f2a, text="读取设计列表",
+                                     command=self.do_flowlist,
+                                     style="Accent.TButton")
+        self.b_flowlist.pack(side="right")
+
+        tvf2 = ttk.Frame(top_f2)
+        tvf2.pack(fill="both", expand=True, padx=8, pady=(0, 6))
+        self.tv_flow2 = ttk.Treeview(tvf2, columns=("soltype", "designtype"),
+                                     show="tree headings", height=7,
+                                     selectmode="browse")
+        self.tv_flow2.heading("#0", text="工程 / 设计")
+        self.tv_flow2.heading("soltype", text="求解类型")
+        self.tv_flow2.heading("designtype", text="类型")
+        self.tv_flow2.column("#0", width=int(360 * SCALE), anchor="w")
+        self.tv_flow2.column("soltype", width=int(150 * SCALE), anchor="w")
+        self.tv_flow2.column("designtype", width=int(120 * SCALE), anchor="w")
+        sb_f2 = ttk.Scrollbar(tvf2, orient="vertical",
+                              command=self.tv_flow2.yview)
+        self.tv_flow2.configure(yscrollcommand=sb_f2.set)
+        self.tv_flow2.pack(side="left", fill="both", expand=True)
+        sb_f2.pack(side="right", fill="y")
+        self.tv_flow2.bind("<<TreeviewSelect>>", self._flow2_on_pick)
+
+        f2c = ttk.Frame(top_f2)
+        f2c.pack(fill="x", padx=8, pady=(0, 4))
+        ttk.Label(f2c, text="绕组设计（源）：",
+                  font=(FONT_FAMILY, int(9.5 * SCALE))).pack(side="left")
+        self.v_f2src = tk.StringVar(value="")
+        self.cb_f2src = ttk.Combobox(f2c, textvariable=self.v_f2src,
+                                     state="readonly",
+                                     width=int(36 * SCALE))
+        self.cb_f2src.pack(side="left", padx=(2, 14))
+        self.cb_f2src.bind("<<ComboboxSelected>>", self._flow2_on_combo)
+        self._widen_combo(self.cb_f2src)
+        ttk.Label(f2c, text="目标设计（复制件）：",
+                  font=(FONT_FAMILY, int(9.5 * SCALE))).pack(side="left")
+        self.v_f2tgt = tk.StringVar(value="")
+        self.cb_f2tgt = ttk.Combobox(f2c, textvariable=self.v_f2tgt,
+                                     state="readonly",
+                                     width=int(36 * SCALE))
+        self.cb_f2tgt.pack(side="left", padx=(2, 0))
+        self.cb_f2tgt.bind("<<ComboboxSelected>>", self._flow2_on_combo)
+        self._widen_combo(self.cb_f2tgt)
+
+        bot_f2 = ttk.Frame(pw_f2)
+        pw_f2.add(bot_f2, minsize=310, height=360, stretch="always")
+
+        f2b = ttk.Frame(bot_f2)
+        f2b.pack(fill="x", padx=8, pady=(4, 2))
+        self.v_flow2 = tk.StringVar(value="目标设计：未选择")
+        ttk.Label(f2b, textvariable=self.v_flow2,
+                  style="Muted.TLabel").pack(anchor="w")
+
+        self.b_f2copy, self.v_f2copy = self._flow2_step(
+            bot_f2, "④", "复制目标设计（自动加时间戳后缀）",
+            "复制设计", self.do_flow2_copy)
+        self.b_f2clean, self.v_f2clean = self._flow2_step(
+            bot_f2, "⑤", "在 AEDT 里选中「目标设计的定位孔」-> 读取，"
+                          "保留它、删除其余全部 copper",
+            "读取选中并清理", self.do_flow2_clean)
+        self.b_f2xfer, self.v_f2xfer = self._flow2_step(
+            bot_f2, "⑥", "把「绕组设计（源）」里的全部 copper 复制到目标设计",
+            "复制绕组铜", self.do_flow2_xfer)
+        self.b_f2rot, self.v_f2rot = self._flow2_step(
+            bot_f2, "⑦", "把复制来的 copper 绕 Z 轴旋转 -90°",
+            "旋转 -90°", self.do_flow2_rot)
+        self.b_f2align, self.v_f2align = self._flow2_step(
+            bot_f2, "⑧", "在 AEDT 里选中「绕组侧的定位孔」-> 平移到目标定位孔上",
+            "对齐", self.do_flow2_align)
+        self.b_f2core, self.v_f2core = self._flow2_step(
+            bot_f2, "⑨", "以第 1 组定位孔与磁芯相对位置为基准，对齐其余 7 组磁芯",
+            "对齐其余磁芯", self.do_flow2_corealign)
+
+        # ---- Tab: PCB 绕组导入全流程 · ③ 副边激励
+        t_flow3 = ttk.Frame(nb.body)
+        idx_flow3 = nb.add(t_flow3, text="③ 副边激励", icon="cil-ring-left",
+                           group="pcb绕组导入全流程")
+
+        pw_f3 = tk.PanedWindow(t_flow3, orient=tk.VERTICAL, sashwidth=6,
+                               sashrelief="flat", bg=PALETTE["bg"], bd=0)
+        pw_f3.pack(fill="both", expand=True)
+
+        top_f3 = ttk.Frame(pw_f3)
+        pw_f3.add(top_f3, minsize=90, height=110, stretch="never")
+
+        f3a = ttk.Frame(top_f3)
+        f3a.pack(fill="x", padx=8, pady=(8, 2))
+        ttk.Label(f3a, text="目标设计：",
+                  font=(FONT_FAMILY, int(9.5 * SCALE))).pack(side="left")
+        self.v_f3tgt = tk.StringVar(value="")
+        self.cb_f3tgt = ttk.Combobox(f3a, textvariable=self.v_f3tgt,
+                                     state="readonly",
+                                     width=int(50 * SCALE))
+        self.cb_f3tgt.pack(side="left", padx=(2, 8))
+        self.cb_f3tgt.bind("<<ComboboxSelected>>", self._flow3_on_combo)
+        self._widen_combo(self.cb_f3tgt)
+        ttk.Button(f3a, text="沿用②页目标",
+                   command=self.do_flow3_inherit).pack(side="left", padx=2)
+        ttk.Button(f3a, text="读取设计列表",
+                   command=self.do_flow3_list,
+                   style="Accent.TButton").pack(side="left", padx=2)
+
+        f3b = ttk.Frame(top_f3)
+        f3b.pack(fill="x", padx=8, pady=(0, 6))
+        self.v_f3info = tk.StringVar(
+            value="先确定目标设计（可沿用②页，也可自己读列表）")
+        ttk.Label(f3b, textvariable=self.v_f3info,
+                  style="Muted.TLabel",
+                  wraplength=int(860 * SCALE)).pack(anchor="w")
+
+        bot_f3 = ttk.Frame(pw_f3)
+        pw_f3.add(bot_f3, minsize=240, stretch="always")
+
+        self.b_f3sgnd, self.v_f3sgnd = self._flow3_step(
+            bot_f3, "⑨",
+            "删除当前设计中所有以 SGND 为前缀的 copper 实体",
+            [("删除 SGND 铜", self.do_flow3_sgnd)])
+
+        self.b_f3find, self.v_f3find = self._flow3_step(
+            bot_f3, "⑩",
+            "在 AEDT 里选中一个「副边」实体 -> 按体积找同类 -> 在 135° 倒角处开 section",
+            [("预览同类体积", self.do_flow3_find),
+             ("按体积开 section", self.do_flow3_sec)])
+
+        f3c = ttk.Frame(bot_f3)
+        f3c.pack(fill="x", padx=(int(30 * SCALE), 8))
+        ttk.Label(f3c, text="切割偏移 (mm)：",
+                  font=(FONT_FAMILY, int(9 * SCALE))).pack(side="left")
+        self.v_f3off = tk.StringVar(value="auto")
+        ttk.Entry(f3c, textvariable=self.v_f3off, width=10).pack(side="left",
+                                                                 padx=(2, 8))
+        ttk.Label(f3c,
+                  text="auto = 自动找 135° 倒角；若参照实体已有 <名>_Section1 则沿用它的位置",
+                  style="Muted.TLabel").pack(side="left")
+
+        self.b_f3ct, self.v_f3ct = self._flow3_step(
+            bot_f3, "⑪",
+            "给每片 section 加 Coil Terminal（Number of Conductor = 1），"
+            "按 X 正负归入 WindingSec_A / WindingSec_B",
+            [("加端子并归组", self.do_flow3_ct)])
+
+        self.b_f3pri, self.v_f3pri = self._flow3_step(
+            bot_f3, "⑫",
+            "原边激励全流程：在 AEDT 里选中 2 个「原边绕组实体」-> 一键完成 "
+            "split / 顶面 sweep / subtract / separate / 材质 / 半高 XY section / "
+            "Coil Terminal / 按 X 归入 WindingPri_A、WindingPri_B",
+            [("对选中的两个原边实体执行全流程", self.do_f3_pri)])
+
         # ---------------- 左侧菜单分类分组（视觉顺序；页索引不变）
         # 仿真模型处理 = 改动后会使现有结果失效的 tab（目前仅 Winding 管理）
         # 仿真后处理   = 只读取 / 只后处理，不动模型的 tab
@@ -2321,10 +2691,16 @@ class App:
             "温度赋值": 6,
             "Winding 管理": 7,
             "matrix等效": 8,
+            "① 绕组设计选择": idx_flow1,
+            "② 目标设计 / 对齐": idx_flow2,
+            "③ 副边激励": idx_flow3,
         }
         nb.layout([
             # 空组名 = 无分组标题的独立顶层 tab（总览排最前）
             ("", [_TAB_ORDER["总览 / 扫描"]]),
+            ("pcb绕组导入全流程", [_TAB_ORDER["① 绕组设计选择"],
+                                  _TAB_ORDER["② 目标设计 / 对齐"],
+                                  _TAB_ORDER["③ 副边激励"]]),
             ("仿真模型处理", [_TAB_ORDER["Winding 管理"]]),
             ("仿真后处理", [
                 _TAB_ORDER["Ohmic Loss 积分"],
@@ -3230,9 +3606,11 @@ class App:
         self.b_delrep.configure(state="disabled" if running else
                                 ("normal" if self.sp_rep.rbox.size()
                                  else "disabled"))
-        self.b_delfp.configure(state="disabled" if running else
-                               ("normal" if self.sp_fp.rbox.size()
-                                else "disabled"))
+        _fp_st = ("disabled" if running else
+                  ("normal" if self.sp_fp.rbox.size() else "disabled"))
+        self.b_delfp.configure(state=_fp_st)
+        self.b_scalefp.configure(state=_fp_st)
+        self.b_autofp.configure(state=_fp_st)
         self.b_j.configure(state="disabled" if running else
                             ("normal" if self.sp_j.rbox.size() else "disabled"))
         self.b_temp.configure(state="disabled" if running else
@@ -3307,7 +3685,7 @@ class App:
             return
         self.sp_sec.clear()
         argv = [self.pyaedt_py.get(), BACKEND, "delsheets", "--port",
-                GRPC_PORT, "--objects", ",".join(names)]
+                GRPC_PORT, "--objects", _arg_or_file(names, "delsheets")]
         if not self.v_ssave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="delsheets")
@@ -3339,7 +3717,7 @@ class App:
             return
         self.sp_sec.clear()
         argv = [self.pyaedt_py.get(), BACKEND, "oldprefix", "--port",
-                GRPC_PORT, "--objects", ",".join(todo)]
+                GRPC_PORT, "--objects", _arg_or_file(todo, "oldprefix")]
         if not self.v_ssave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="oldprefix")
@@ -3606,6 +3984,8 @@ class App:
                 "优先从已有报表 LossBar_All 直读（秒级；只读，"
                 "不动解、不动网格）。\n"
                 "报表不存在时才完整取数并创建（首次较慢）。\n"
+                "【快速模式】Phase 固定为单值（OhmicLoss 是时均量，"
+                "不随相位变），不再逐相位点做体积分。\n"
                 "之后入栈实体画柱状图直接读 GUI 缓存，零 AEDT 交互。"
                 % (self.state.get("project", "?"),
                    self.state.get("design", "?"))):
@@ -4162,7 +4542,7 @@ class App:
             messagebox.showinfo("提示", "先把实体入栈")
             return
         argv = [self.pyaedt_py.get(), BACKEND, "temp", "--port", GRPC_PORT,
-                "--objects", ",".join(objs), "--read-only"]
+                "--objects", _arg_or_file(objs, "readtemp"), "--read-only"]
         self.runner.start(argv, tag="readtemp")
 
     @staticmethod
@@ -4214,25 +4594,46 @@ class App:
         if not types:
             messagebox.showinfo("提示", "至少勾一种 J 类型（Mag / Vector）")
             return
-        phase = self.v_jphase.get().strip() or "0deg"
+        phase = self.v_jphase.get().strip() or "90deg"
         surf = self.v_jsurface.get()
+        use_scale = self.v_jscale.get()
+        smin_s = smax_s = slvl_s = ""
+        scale_desc = "Auto（默认）"
+        if use_scale:
+            try:
+                _smin = float(self.v_jsmin.get().strip() or "0")
+                _smax = float(self.v_jsmax.get().strip())
+                _slvl = max(2, int(self.v_jslvl.get().strip() or "10"))
+            except Exception:
+                messagebox.showerror(
+                    "错误", "Scale 参数无效（Min=%r, Max=%r, 色阶=%r）"
+                    % (self.v_jsmin.get(), self.v_jsmax.get(), self.v_jslvl.get()))
+                return
+            if _smax <= _smin:
+                messagebox.showerror("错误", "Scale 上限必须大于下限（Min=%g, Max=%g）" % (_smin, _smax))
+                return
+            smin_s, smax_s, slvl_s = ("%g" % _smin), ("%g" % _smax), str(_slvl)
+            scale_desc = "Use Limits：%g ~ %g A/m²（色阶 %d）" % (_smin, _smax, _slvl)
         if not messagebox.askyesno(
                 "确认 — 电流密度场图",
                 "设计：%s / %s\n实体：%d 个\nJ 类型：%s\n相位：%s\n"
-                "场图类型：%s\n\n"
-                "将在每个实体上建 J 场图：**场图名 = 实体名**\n"
-                "文件夹分别为 Mag_J / Vector_J；同名旧场图会被删除重建。\n"
+                "场图类型：%s\n色标 Scale：%s\n\n"
+                "将在每个实体上建 J 场图（同名旧场图会被删除重建）。\n"
                 "不改几何、不动网格、不影响结果。"
                 % (self.state.get("project", "?"), self.state.get("design", "?"),
                    len(objs), " + ".join(types), phase,
-                   "纯表面（surface only）" if surf else "体绘制")):
+                   "纯表面（surface only）" if surf else "体绘制",
+                   scale_desc)):
             return
         argv = [self.pyaedt_py.get(), BACKEND, "jplot", "--port", GRPC_PORT,
-                "--objects", ",".join(objs),
+                "--objects", _arg_or_file(objs, "jplot"),
                 "--types", ",".join(types),
                 "--phase", phase]
         if surf:
             argv.append("--surface-only")
+        if use_scale:
+            argv += ["--scale-min", smin_s, "--scale-max", smax_s,
+                     "--scale-levels", slvl_s]
         if not self.v_jsave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="jplot")
@@ -4261,7 +4662,7 @@ class App:
                    len(objs), tv, "开" if dep else "关", "开" if fb else "关")):
             return
         argv = [self.pyaedt_py.get(), BACKEND, "temp", "--port", GRPC_PORT,
-                "--objects", ",".join(objs), "--temp", "%g" % tv,
+                "--objects", _arg_or_file(objs, "temp"), "--temp", "%g" % tv,
                 "--dep", "1" if dep else "0",
                 "--feedback", "1" if fb else "0"]
         if not self.v_tsave.get():
@@ -4363,9 +4764,10 @@ class App:
         if not messagebox.askyesno("确认 — 批量创建 Winding",
                                    "\n".join(lines)):
             return
-        spec_s = ";".join("%s:%s:%s:%s" % s for s in specs)
+        spec_list = ["%s:%s:%s:%s" % s for s in specs]
         argv = [self.pyaedt_py.get(), BACKEND, "mkwindings",
-                "--port", GRPC_PORT, "--specs", spec_s]
+                "--port", GRPC_PORT, "--specs",
+                _arg_or_file(spec_list, "mkwindings", sep=";")]
         if not self.v_wsave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="mkwindings")
@@ -4390,7 +4792,7 @@ class App:
                    + ("…" if len(todo) > 12 else ""))):
             return
         argv = [self.pyaedt_py.get(), BACKEND, "delwindings",
-                "--port", GRPC_PORT, "--names", ",".join(todo)]
+                "--port", GRPC_PORT, "--names", _arg_or_file(todo, "delwindings")]
         if not self.v_wdsave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="delwindings")
@@ -4427,7 +4829,7 @@ class App:
             return
         self.sp_expr.clear()
         argv = [self.pyaedt_py.get(), BACKEND, "dropvars", "--port", GRPC_PORT,
-                "--names", ",".join(names)]
+                "--names", _arg_or_file(names, "dropvars")]
         if not self.v_dsave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="dropvars")
@@ -4439,8 +4841,10 @@ class App:
 
     def _sync_fp(self):
         if not self.runner.running:
-            self.b_delfp.configure(
-                state="normal" if self.sp_fp.rbox.size() else "disabled")
+            _st = "normal" if self.sp_fp.rbox.size() else "disabled"
+            self.b_delfp.configure(state=_st)
+            self.b_scalefp.configure(state=_st)
+            self.b_autofp.configure(state=_st)
 
     def do_delreports(self):
         """删除入栈的报表（ReportSetup.DeleteReports）。"""
@@ -4459,7 +4863,7 @@ class App:
             return
         self.sp_rep.clear()
         argv = [self.pyaedt_py.get(), BACKEND, "delreports", "--port",
-                GRPC_PORT, "--names", ",".join(names)]
+                GRPC_PORT, "--names", _arg_or_file(names, "delreports")]
         if not self.v_rpsave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="delreports")
@@ -4481,10 +4885,58 @@ class App:
             return
         self.sp_fp.clear()
         argv = [self.pyaedt_py.get(), BACKEND, "delfplots", "--port",
-                GRPC_PORT, "--names", ",".join(names)]
+                GRPC_PORT, "--names", _arg_or_file(names, "delfplots")]
         if not self.v_fpsave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="delfplots")
+
+    def do_fplotscale(self, mode="limits"):
+        """批量修改入栈场图的 Scale（Use Limits 或 Auto，不清空栈方便反复微调）。"""
+        names = list(self.sp_fp.stack)
+        if not names:
+            messagebox.showinfo("提示", "先把要改 Scale 的场图入栈")
+            return
+        argv = [self.pyaedt_py.get(), BACKEND, "fplotscale", "--port",
+                GRPC_PORT, "--names", _arg_or_file(names, "fplotscale"),
+                "--mode", mode]
+        if mode == "limits":
+            try:
+                _smin = float(self.v_fpsmin.get().strip() or "0")
+                _smax = float(self.v_fpsmax.get().strip())
+                _slvl = max(2, int(self.v_fpslvl.get().strip() or "10"))
+            except Exception:
+                messagebox.showerror(
+                    "错误", "Scale 参数无效（Min=%r, Max=%r, 色阶=%r）"
+                    % (self.v_fpsmin.get(), self.v_fpsmax.get(),
+                       self.v_fpslvl.get()))
+                return
+            if _smax <= _smin:
+                messagebox.showerror(
+                    "错误", "Scale 上限必须大于下限（Min=%g, Max=%g）"
+                    % (_smin, _smax))
+                return
+            argv += ["--min", "%g" % _smin, "--max", "%g" % _smax,
+                     "--levels", str(_slvl)]
+            desc = "Use Limits：%g ~ %g（色阶 %d，保留原单位）" % (_smin, _smax, _slvl)
+        else:
+            try:
+                _slvl = max(2, int(self.v_fpslvl.get().strip() or "10"))
+            except Exception:
+                _slvl = 10
+            argv += ["--levels", str(_slvl)]
+            desc = "恢复 Auto 自动量程（色阶 %d）" % _slvl
+        if not messagebox.askyesno(
+                "确认 — 批量修改场图 Scale",
+                "将把以下 %d 个场图的 Scale 设为：\n%s\n\n%s\n\n设计：%s / %s\n\n"
+                "只改色标显示范围，不动几何、网格与已求解结果。"
+                % (len(names), desc,
+                   "\n".join(names[:15]) + ("\n…" if len(names) > 15 else ""),
+                   self.state.get("project", "?"),
+                   self.state.get("design", "?"))):
+            return
+        if not self.v_fpsave.get():
+            argv.append("--no-save")
+        self.runner.start(argv, tag="fplotscale")
 
     @staticmethod
     def _auto_name(objs):
@@ -4536,13 +4988,51 @@ class App:
         self._apply_pools()
         self._refresh_vol_tab()
 
+    def _filter_ref_list(self, text):
+        q = (text or "").strip().lower()
+        if not q:
+            return list(self._ref_all)
+        pref = [n for n in self._ref_all if n.lower().startswith(q)]
+        sub = [n for n in self._ref_all
+               if q in n.lower() and not n.lower().startswith(q)]
+        return pref + sub
+
+    def _on_ref_key(self, event=None):
+        if event is not None and event.keysym in (
+                "Up", "Down", "Left", "Right", "Return", "Tab", "Escape",
+                "Shift_L", "Shift_R", "Control_L", "Control_R",
+                "Alt_L", "Alt_R", "Home", "End", "Prior", "Next"):
+            return
+        self._ref_picked = False
+        q = self.cb_ref.get().strip()
+        filt = self._filter_ref_list(q)
+        self.cb_ref["values"] = filt
+        if not self._ref_all or not q:
+            self.v_refhint.set("")
+        else:
+            self.v_refhint.set("%d/%d" % (len(filt), len(self._ref_all)))
+
+    def _on_ref_post(self):
+        if self._ref_picked:
+            self.cb_ref["values"] = self._ref_all
+        else:
+            self.cb_ref["values"] = self._filter_ref_list(self.cb_ref.get())
+
+    def _on_ref_pick(self, _e=None):
+        self._ref_picked = True
+        self.cb_ref["values"] = self._ref_all
+        self.v_refhint.set("")
+
     def _refresh_vol_tab(self):
         d = self.state or {}
         vols = d.get("volumes") or {}
         self.volbox.delete(0, tk.END)
         if not vols:
             self.v_volinfo.set("未扫描 —— 先点【扫描当前设计】读取体积/坐标")
+            self._ref_all = []
+            self._ref_picked = False
             self.cb_ref["values"] = ()
+            self.v_refhint.set("")
             return
         items = sorted(((n, float(v)) for n, v in vols.items()
                         if isinstance(v, (int, float))), key=lambda t: t[1])
@@ -4554,7 +5044,10 @@ class App:
         self.v_volinfo.set("共 %d 个 copper 实体（%s，模型单位³）"
                            % (len(items), "大→小" if rev else "小→大"))
         names = [n for n, _ in items]
+        self._ref_all = names
+        self._ref_picked = False
         self.cb_ref["values"] = names
+        self.v_refhint.set("")
         if self.cb_ref.get() not in names:
             self.cb_ref.set("")
 
@@ -4567,18 +5060,47 @@ class App:
             messagebox.showinfo("提示", "先【扫描当前设计】获取体积/坐标数据")
             return
         if ref not in vols:
-            messagebox.showinfo("提示", "参考实体 \"%s\" 不在 copper 体积表里" % ref)
-            return
-        try:
-            tol_pct = abs(float(self.v_tol.get()))
-        except Exception:
-            messagebox.showerror("错误", "容差不是数字: %r" % self.v_tol.get())
-            return
+            # 不区分大小写精确匹配，其次唯一子串匹配
+            q = ref.lower()
+            low_map = {n.lower(): n for n in vols}
+            if q and q in low_map:
+                ref = low_map[q]
+                self.cb_ref.set(ref)
+                self._on_ref_pick()
+            else:
+                cands = self._filter_ref_list(ref) if q else []
+                if len(cands) == 1 and cands[0] in vols:
+                    ref = cands[0]
+                    self.cb_ref.set(ref)
+                    self._on_ref_pick()
+                elif len(cands) > 1:
+                    messagebox.showinfo(
+                        "提示",
+                        "参考实体 \"%s\" 匹配到 %d 个候选（如 %s），请在下拉框里点选"
+                        % (ref, len(cands), ", ".join(cands[:5])))
+                    return
+                else:
+                    messagebox.showinfo("提示", "参考实体 \"%s\" 不在 copper 体积表里" % ref)
+                    return
         use_vol = self.v_matchvol.get()
         use_xy = self.v_matchxy.get()
         if not use_vol and not use_xy:
             messagebox.showinfo("提示", "至少勾一个匹配条件（按体积 / 按 X-Y 坐标）")
             return
+        tol_vol = None
+        if use_vol:
+            try:
+                tol_vol = abs(float(self.v_tol.get()))
+            except Exception:
+                messagebox.showerror("错误", "体积容差不是数字: %r" % self.v_tol.get())
+                return
+        tol_xy = None
+        if use_xy:
+            try:
+                tol_xy = abs(float(self.v_tol_xy.get()))
+            except Exception:
+                messagebox.showerror("错误", "X/Y 坐标容差不是数字: %r" % self.v_tol_xy.get())
+                return
         v0 = float(vols[ref]) if use_vol else None
         if use_xy and ref not in cents:
             messagebox.showinfo("提示", "参考实体没有中心坐标数据，请重新扫描")
@@ -4592,15 +5114,15 @@ class App:
             dv = dx = dy = None
             if use_vol:
                 dv = (float(v) - v0) / v0 * 100.0 if v0 else float("inf")
-                if abs(dv) > tol_pct:
+                if abs(dv) > tol_vol:
                     continue
                 score += abs(dv)
             if use_xy:
                 c = cents.get(n)
                 dx = self._coord_dev(c[0], c0[0]) if c else None
                 dy = self._coord_dev(c[1], c0[1]) if c else None
-                if dx is None or dy is None or abs(dx) > tol_pct \
-                        or abs(dy) > tol_pct:
+                if dx is None or dy is None or abs(dx) > tol_xy \
+                        or abs(dy) > tol_xy:
                     continue
                 score += abs(dx) + abs(dy)
             rows.append((score, n, float(v), dv, dx, dy))
@@ -4635,15 +5157,17 @@ class App:
                 self.matchbox.insert(tk.END,
                     "%-26s %12.6g  Δx%+7.2f%%  Δy%+7.2f%%%s"
                     % (n, v, dx, dy, ztxt))
-        cond = ("体积" if use_vol else "") \
-               + ("+" if (use_vol and use_xy) else "") \
-               + ("X/Y坐标" if use_xy else "")
+        cond_parts = []
+        if use_vol:
+            cond_parts.append("体积±%.4g%%" % tol_vol)
+        if use_xy:
+            cond_parts.append("X/Y±%.4g%%" % tol_xy)
+        cond = " + ".join(cond_parts)
         ord_txt = mode + ("·逆序" if rev else "·正序")
-        self.v_matchinfo.set("匹配 %d / %d 个（参考 %s，±%.4g%%，按 %s，%s）"
-                             % (len(rows), len(vols), ref, tol_pct, cond,
-                                ord_txt))
-        self.log("体积匹配：参考 %s（±%.4g%%，按 %s，%s）→ %d 个"
-                 % (ref, tol_pct, cond, ord_txt, len(rows)), "ok")
+        self.v_matchinfo.set("匹配 %d / %d 个（参考 %s，%s，%s）"
+                             % (len(rows), len(vols), ref, cond, ord_txt))
+        self.log("体积匹配：参考 %s（%s，%s）→ %d 个"
+                 % (ref, cond, ord_txt, len(rows)), "ok")
 
     def _do_zfilter(self):
         d = self.state or {}
@@ -4751,13 +5275,37 @@ class App:
                           tag="scan")
 
     def on_done(self, tag, code):
+        if tag in ("flow3list", "flowsgnd", "flowfind", "flowsection",
+                   "flowct", "priall"):
+            self._flow3_after(tag, code)
+            return
+        if tag in ("flowlist", "flowcopy", "flowclean", "flowxfer",
+                   "flowrot", "flowalign"):
+            self._flow2_after(tag, code)
+            return
+        if tag == "matflow":
+            self.b_matflow.configure(
+                state="normal" if self.flow.get("src_design")
+                else "disabled")
+            if code == 0:
+                self._parse_matflow()
+            else:
+                self.v_matflow.set("执行失败（返回码 %s），详见日志" % code)
+            return
+        if tag == "projlist":
+            self.b_projlist.configure(state="normal")
+            if code == 0:
+                self._parse_projlist()
+            else:
+                self.v_flow1.set("读取失败（返回码 %s），详见日志" % code)
+            return
         if tag == "scan" and code == 0:
             self.apply_scan()
             if self._curbar_pending:
                 self._curbar_pending = False
                 self.root.after(300, self._curbar_decide)
         elif tag in ("ohmic", "current", "dropvars", "delsheets", "oldprefix",
-                     "delreports", "delfplots") and code == 0:
+                     "delreports", "delfplots", "jplot") and code == 0:
             self.log("（自动刷新扫描结果）")
             self.root.after(300, self.do_scan)
         elif tag in ("temp", "readtemp") and code == 0:
@@ -4778,6 +5326,648 @@ class App:
             self._parse_curbar_from_log()
         elif tag == "curbarsec" and code == 0:
             self.root.after(200, self._curbar_after_sections)
+
+    # ------------------------------------------------- ① 绕组设计选择
+    def do_projlist(self):
+        """读取当前 AEDT 里打开的所有工程与设计。"""
+        self.b_projlist.configure(state="disabled")
+        self.b_flow_ok.configure(state="disabled")
+        self._flow_pick = None
+        self.v_flow1.set("正在读取打开的工程…")
+        self.runner.start([self.pyaedt_py.get(), BACKEND, "projlist",
+                           "--port", GRPC_PORT], "projlist")
+
+    def _projlist_json(self):
+        txt = self.txt.get("1.0", tk.END)
+        line = None
+        for ln in txt.splitlines():
+            if ln.startswith("@@JSON@@"):
+                line = ln[len("@@JSON@@"):]
+        if not line:
+            return None
+        try:
+            return json.loads(line)
+        except Exception as e:
+            self.log("!! 工程列表解析失败: %s" % e, "err")
+            return None
+
+    def _parse_projlist(self):
+        d = self._projlist_json()
+        if d is None:
+            self.v_flow1.set("读取完成，但没有取到工程列表（见日志）")
+            return
+        projs = d.get("projects") or []
+        self.tv_flow.delete(*self.tv_flow.get_children())
+        n_des = 0
+        for p in projs:
+            pname = p.get("name", "?")
+            des = p.get("designs") or []
+            node = self.tv_flow.insert(
+                "", "end", text="▸ " + pname, open=True,
+                values=("%d 个设计" % len(des), "工程"))
+            for x in des:
+                self.tv_flow.insert(
+                    node, "end", text="    " + x.get("name", "?"),
+                    values=(x.get("soltype") or "-",
+                            x.get("designtype") or "-"))
+                n_des += 1
+        self.v_flow1.set("读到 %d 个工程 / %d 个设计。请在树里点某个「设计」"
+                         "（不要点工程行）。" % (len(projs), n_des))
+        self.log("读到 %d 个工程 / %d 个设计" % (len(projs), n_des), "ok")
+
+    def _flow_on_pick(self, _evt=None):
+        sel = self.tv_flow.selection()
+        if not sel:
+            return
+        item = sel[0]
+        parent = self.tv_flow.parent(item)
+        if not parent:
+            self.v_flow1.set("选的是「工程」行 —— 请展开后点里面的某个设计。")
+            self.b_flow_ok.configure(state="disabled")
+            self._flow_pick = None
+            return
+        proj = self.tv_flow.item(parent, "text").replace("▸ ", "").strip()
+        des = self.tv_flow.item(item, "text").strip()
+        vals = self.tv_flow.item(item, "values") or ("", "")
+        self._flow_pick = (proj, des)
+        self.v_flow1.set("已选：工程 %s  /  设计 %s    （%s，%s）"
+                         % (proj, des, vals[0] if vals else "-",
+                            vals[1] if len(vals) > 1 else "-"))
+        self.b_flow_ok.configure(state="normal")
+
+    def _flow_confirm(self):
+        if not self._flow_pick:
+            return
+        proj, des = self._flow_pick
+        self.flow["src_project"] = proj
+        self.flow["src_design"] = des
+        self.b_matflow.configure(state="normal")
+        self.v_matflow.set("已就绪：点右侧按钮对 %s / %s 执行材质往返"
+                           % (proj, des))
+        self.v_flow1.set("✔ 已确定绕组设计：%s / %s" % (proj, des))
+        self.log("✔ 绕组设计已确定：%s / %s" % (proj, des), "ok")
+
+    def do_matflow(self):
+        """对已确定的绕组设计执行 copper -> air -> copper。"""
+        proj = self.flow.get("src_project")
+        des = self.flow.get("src_design")
+        if not proj or not des:
+            self.v_matflow.set("请先在①里选定并「确定」一个绕组设计。")
+            return
+        self.b_matflow.configure(state="disabled")
+        self.v_matflow.set("正在对 %s / %s 执行材质往返…" % (proj, des))
+        argv = [self.pyaedt_py.get(), BACKEND, "matflow",
+                "--port", GRPC_PORT, "--project", proj, "--design", des]
+        if self.v_matsave.get():
+            argv.append("--save")
+        self.runner.start(argv, "matflow")
+
+    def _parse_matflow(self):
+        txt = self.txt.get("1.0", tk.END)
+        line = None
+        for ln in txt.splitlines():
+            if ln.startswith("@@JSON@@"):
+                line = ln[len("@@JSON@@"):]
+        if not line:
+            self.v_matflow.set("执行结束，但没有取到结果（见日志）")
+            return
+        try:
+            d = json.loads(line)
+        except Exception as e:
+            self.log("!! 材质往返结果解析失败: %s" % e, "err")
+            return
+        n = d.get("n", 0)
+        if d.get("ok"):
+            self.v_matflow.set(
+                "✔ 完成：%d 个 copper 实体已 air -> copper"
+                "（air %.1fs / copper %.1fs）%s"
+                % (n, d.get("t_air", 0), d.get("t_copper", 0),
+                   "，已保存" if d.get("saved") else "，未保存"))
+            self.log("✔ 材质往返完成：%d 个对象" % n, "ok")
+        else:
+            self.v_matflow.set("✗ 未通过校验：%s" % d.get("msg", "数量不符"))
+            self.log("✗ 材质往返未通过", "err")
+
+    # ------------------------------------------------- ② 目标设计 / 对齐
+    def _flow2_step(self, parent, num, title, btn_text, cmd):
+        """建一行步骤：序号 + 说明 + 按钮 + 状态。"""
+        row = ttk.Frame(parent)
+        row.pack(fill="x", padx=8, pady=(3, 0))
+        ttk.Label(row, text=num, width=3,
+                  font=(FONT_FAMILY, int(10 * SCALE), "bold")).pack(side="left")
+        ttk.Label(row, text=title,
+                  font=(FONT_FAMILY, int(9.5 * SCALE))).pack(side="left")
+        b = ttk.Button(row, text=btn_text, command=cmd, state="disabled")
+        b.pack(side="right")
+        v = tk.StringVar(value="")
+        ttk.Label(parent, textvariable=v, style="Muted.TLabel",
+                  wraplength=int(820 * SCALE)).pack(anchor="w",
+                                                    padx=(int(30 * SCALE), 8))
+        return b, v
+
+    def _widen_combo(self, cb, chars=68):
+        """放宽 ttk.Combobox 的下拉弹层宽度。
+
+        Tk 的弹层宽度默认跟控件宽度绑定，长设计名会被截断；
+        直接改内部 listbox（popdown.f.l）的 -width 即可，不影响控件本身宽度。
+        """
+        def _do():
+            try:
+                pop = cb.tk.call("ttk::combobox::PopdownWindow", cb._w)
+                cb.tk.call("%s.f.l" % pop, "configure", "-width", int(chars))
+            except Exception:
+                pass
+
+        _do()
+        try:
+            self.root.after(300, _do)      # 窗口映射后再修一次，保险
+        except Exception:
+            pass
+
+    def _flow2_split(self, s):
+        s = (s or "").strip()
+        if " / " not in s:
+            return None, None
+        p, d = s.split(" / ", 1)
+        return p.strip(), d.strip()
+
+    def _flow2_fill_combos(self, projs):
+        """扫描后填充两个下拉框，并尽量预填已知状态。"""
+        vals = []
+        for p in projs:
+            for x in (p.get("designs") or []):
+                vals.append("%s / %s" % (p.get("name"), x.get("name")))
+        self.cb_f2src["values"] = vals
+        self.cb_f2tgt["values"] = vals
+        sp, sd = self.flow.get("src_project"), self.flow.get("src_design")
+        if sp and sd:
+            self.v_f2src.set("%s / %s" % (sp, sd))
+        tp, td = self.flow.get("tgt_project"), self.flow.get("tgt_design")
+        if tp and td:
+            self.v_f2tgt.set("%s / %s" % (tp, td))
+        self._flow2_sync()
+
+    def _flow2_on_combo(self, _e=None):
+        sp, sd = self._flow2_split(self.v_f2src.get())
+        if sp:
+            self.flow["src_project"], self.flow["src_design"] = sp, sd
+        tp, td = self._flow2_split(self.v_f2tgt.get())
+        if tp:
+            self.flow["tgt_project"], self.flow["tgt_design"] = tp, td
+        self._flow2_sync()
+
+    def _flow2_sync(self):
+        """按当前状态刷新按钮可用性，并把缺什么写进状态行。"""
+        has_src = bool(self.flow.get("src_design"))
+        has_tgt = bool(self.flow.get("tgt_design"))
+        cleaned = bool(self.flow.get("cleaned"))
+        tgt_s = ("%s / %s" % (self.flow.get("tgt_project"),
+                              self.flow.get("tgt_design"))) if has_tgt else "-"
+        if cleaned and not has_src:
+            self.b_f2xfer.configure(state="disabled")
+            self.v_f2xfer.set("请先在上面「绕组设计（源）」里选一个设计")
+        elif cleaned and has_src and has_tgt:
+            self.b_f2xfer.configure(state="normal")
+            if not self.v_f2xfer.get().startswith("✔"):
+                self.v_f2xfer.set("就绪：从 %s / %s 复制 copper 到 %s"
+                                  % (self.flow.get("src_project"),
+                                     self.flow.get("src_design"), tgt_s))
+        elif not cleaned:
+            self.b_f2xfer.configure(state="disabled")
+            if not self.v_f2xfer.get().startswith("✔"):
+                self.v_f2xfer.set("请先完成④⑤（复制目标设计并清理）")
+        self.b_f2rot.configure(
+            state="normal" if self.flow.get("rotated_done") else
+            ("normal" if self.v_f2xfer.get().startswith("✔") else "disabled"))
+        self.b_f2core.configure(state="normal" if has_tgt else "disabled")
+
+    def _last_json(self):
+        txt = self.txt.get("1.0", tk.END)
+        line = None
+        for ln in txt.splitlines():
+            if ln.startswith("@@JSON@@"):
+                line = ln[len("@@JSON@@"):]
+        if not line:
+            return None
+        try:
+            return json.loads(line)
+        except Exception as e:
+            self.log("!! 结果解析失败: %s" % e, "err")
+            return None
+
+    def do_flowlist(self):
+        self.b_flowlist.configure(state="disabled")
+        self.runner.start([self.pyaedt_py.get(), BACKEND, "projlist",
+                           "--port", GRPC_PORT], "flowlist")
+
+    def _flow2_parse_list(self):
+        d = self._last_json()
+        self.b_flowlist.configure(state="normal")
+        if d is None:
+            self.v_flow2.set("没取到设计列表（见日志）")
+            return
+        projs = d.get("projects") or []
+        self.tv_flow2.delete(*self.tv_flow2.get_children())
+        n = 0
+        for p in projs:
+            pname = p.get("name", "?")
+            des = p.get("designs") or []
+            node = self.tv_flow2.insert("", "end", text="▸ " + pname,
+                                        open=True,
+                                        values=("%d 个设计" % len(des),
+                                                "工程"))
+            for x in des:
+                self.tv_flow2.insert(node, "end",
+                                     text="    " + x.get("name", "?"),
+                                     values=(x.get("soltype") or "-",
+                                             x.get("designtype") or "-"))
+                n += 1
+        self._flow2_fill_combos(projs)
+        self.v_flow2.set("读到 %d 个工程 / %d 个设计 —— 请点选一个「设计」"
+                         % (len(projs), n))
+        self.log("读到 %d 个工程 / %d 个设计" % (len(projs), n), "ok")
+
+    def _flow2_on_pick(self, _e=None):
+        sel = self.tv_flow2.selection()
+        if not sel:
+            return
+        item = sel[0]
+        parent = self.tv_flow2.parent(item)
+        if not parent:
+            self.v_flow2.set("选的是工程行 —— 请展开后点里面的设计")
+            self.b_f2copy.configure(state="disabled")
+            self._flow2_pick = None
+            return
+        proj = self.tv_flow2.item(parent, "text").replace("▸ ", "").strip()
+        des = self.tv_flow2.item(item, "text").strip()
+        self._flow2_pick = (proj, des)
+        self.v_flow2.set("目标设计：%s / %s" % (proj, des))
+        self.b_f2copy.configure(state="normal")
+
+    def _flow2_run(self, args, tag):
+        self.runner.start([self.pyaedt_py.get(), BACKEND] + args
+                          + ["--port", GRPC_PORT], tag)
+
+    def do_flow2_copy(self):
+        if not self._flow2_pick:
+            return
+        proj, des = self._flow2_pick
+        self.b_f2copy.configure(state="disabled")
+        self.v_f2copy.set("正在复制 %s / %s …" % (proj, des))
+        self._flow2_run(["flowcopy", "--project", proj, "--design", des,
+                         "--save"], "flowcopy")
+
+    def do_flow2_clean(self):
+        t = self.flow.get("tgt_design")
+        if not t:
+            self.v_f2clean.set("先完成④复制设计")
+            return
+        self.b_f2clean.configure(state="disabled")
+        self.v_f2clean.set("正在读取 AEDT 选中并清理…")
+        self._flow2_run(["flowclean", "--project", self.flow["tgt_project"],
+                         "--design", t, "--keep", "@sel"], "flowclean")
+
+    def do_flow2_xfer(self):
+        self._flow2_on_combo()
+        p, d = self.flow.get("src_project"), self.flow.get("src_design")
+        t = self.flow.get("tgt_design")
+        if not (p and d and t):
+            self.v_f2xfer.set("请先选好「绕组设计（源）」和「目标设计」")
+            return
+        self.b_f2xfer.configure(state="disabled")
+        self.v_f2xfer.set("正在复制绕组 copper（约 40 s）…")
+        self._flow2_run(["flowxfer", "--src-project", p, "--src-design", d,
+                         "--project", self.flow["tgt_project"],
+                         "--design", t], "flowxfer")
+
+    def do_flow2_rot(self):
+        t = self.flow.get("tgt_design")
+        if not t:
+            return
+        self.b_f2rot.configure(state="disabled")
+        self.v_f2rot.set("正在绕 Z 轴旋转 -90° …")
+        self._flow2_run(["flowrot", "--project", self.flow["tgt_project"],
+                         "--design", t,
+                         "--keep", self.flow.get("keep_via", ""),
+                         "--angle=-90deg"], "flowrot")
+
+    def do_flow2_align(self):
+        t = self.flow.get("tgt_design")
+        k = self.flow.get("keep_via")
+        if not (t and k):
+            self.v_f2align.set("缺少目标定位孔信息")
+            return
+        self.b_f2align.configure(state="disabled")
+        self.v_f2align.set("正在对齐…")
+        self._flow2_run(["flowalign", "--project", self.flow["tgt_project"],
+                         "--design", t, "--keep", k, "--via", "@sel"],
+                        "flowalign")
+
+    def do_flow2_corealign(self):
+        self._flow2_on_combo()
+        p = self.flow.get("tgt_project")
+        t = self.flow.get("tgt_design")
+        if not (p and t):
+            self.v_f2core.set("请先在上面选择「目标设计（复制件）」")
+            return
+        k = self.flow.get("keep_via") or "auto"
+        self.b_f2core.configure(state="disabled")
+        self.v_f2core.set("正在识别各组定位孔与磁芯并对齐…")
+        self._flow2_run(["flowcorealign", "--project", p,
+                         "--design", t, "--keep", k],
+                        "flowcorealign")
+
+    def _flow2_after(self, tag, code):
+        """各步完成后的处理：更新状态并放开下一步。"""
+        d = self._last_json() if code == 0 else None
+        if tag == "flowlist":
+            self._flow2_parse_list()
+        elif tag == "flowcopy":
+            self.b_f2copy.configure(state="normal")
+            if d and d.get("ok"):
+                self.flow["tgt_project"] = d.get("project")
+                self.flow["tgt_design"] = d.get("design")
+                self.v_f2tgt.set("%s / %s" % (d.get("project"),
+                                              d.get("design")))
+                self.v_f2copy.set("✔ 已复制为 %s（%.1f s）"
+                                  % (d.get("design"), d.get("t", 0)))
+                self.b_f2clean.configure(state="normal")
+            else:
+                self.v_f2copy.set("✗ 复制失败（见日志）")
+        elif tag == "flowclean":
+            self.b_f2clean.configure(state="normal")
+            if d and d.get("ok"):
+                self.flow["keep_via"] = d.get("kept")
+                self.flow["cleaned"] = True
+                self.v_f2clean.set("✔ 已保留 %s，删除 %d 个 copper"
+                                   % (d.get("kept"), d.get("n_deleted", 0)))
+                self._flow2_sync()
+            else:
+                self.v_f2clean.set("✗ %s" % ((d or {}).get("msg", "失败")))
+        elif tag == "flowxfer":
+            self.b_f2xfer.configure(state="normal")
+            if d and d.get("ok"):
+                self.v_f2xfer.set("✔ 复制 %d 个 copper（现有 %d 个）"
+                                  % (d.get("n_src"), d.get("n_copper")))
+                self.b_f2rot.configure(state="normal")
+            else:
+                self.v_f2xfer.set("✗ 复制失败（见日志）")
+        elif tag == "flowrot":
+            self.b_f2rot.configure(state="normal")
+            if d and d.get("ok"):
+                self.v_f2rot.set("✔ 已旋转 %s（%d 个，%.1f s）"
+                                 % (d.get("angle"), d.get("n"), d.get("t", 0)))
+                self.b_f2align.configure(state="normal")
+            else:
+                self.v_f2rot.set("✗ 旋转失败")
+        elif tag == "flowalign":
+            self.b_f2align.configure(state="normal")
+            if d and d.get("ok"):
+                if d.get("via"):
+                    self.flow["align_via"] = d.get("via")
+                self.v_f2align.set(
+                    "✔ 已对齐：平移 %d 个对象，Δ=(%+.3f, %+.3f, %+.3f)，"
+                    "偏差 %.6f mm"
+                    % (d.get("n"), d["d"][0], d["d"][1], d["d"][2],
+                       d.get("err", 0)))
+                self.b_f2core.configure(state="normal")
+                self.log("✔ 第 1 组绕组已对齐，可执行⑨对齐其余磁芯", "ok")
+            else:
+                self.v_f2align.set("✗ 对齐失败（偏差 %s）"
+                                   % (d or {}).get("err", "?"))
+        elif tag == "flowcorealign":
+            self.b_f2core.configure(state="normal")
+            if d and d.get("ok"):
+                nm = d.get("n_moved", 0)
+                ng = d.get("n_groups", 0)
+                ns = d.get("n_solids", 0)
+                if nm == 0:
+                    self.v_f2core.set(
+                        "✔ 全部 %d 组磁芯已对齐（无需移动，%.1f s）"
+                        % (ng, d.get("t", 0)))
+                else:
+                    self.v_f2core.set(
+                        "✔ 已对齐其余 %d/%d 组磁芯（移动 %d 个实体，最大偏差 %.6f mm，%.1f s）"
+                        % (nm, ng, ns, d.get("max_err", 0), d.get("t", 0)))
+                self.log("✔ 全流程完成", "ok")
+            else:
+                self.v_f2core.set("✗ %s" % ((d or {}).get("msg", "磁芯对齐失败（见日志）")))
+        return True
+
+    # ------------------------------------------------- ③ 副边激励
+    def _flow3_step(self, parent, num, title, buttons):
+        """一行步骤：序号 + 说明 + 若干按钮 + 状态行。"""
+        row = ttk.Frame(parent)
+        row.pack(fill="x", padx=8, pady=(6, 0))
+        ttk.Label(row, text=num, width=3,
+                  font=(FONT_FAMILY, int(10 * SCALE), "bold")).pack(side="left")
+        ttk.Label(row, text=title, font=(FONT_FAMILY, int(9.5 * SCALE)),
+                  wraplength=int(700 * SCALE),
+                  justify="left").pack(side="left")
+        made = []
+        for txt, cmd in reversed(buttons):
+            b = ttk.Button(row, text=txt, command=cmd, state="disabled")
+            b.pack(side="right", padx=2)
+            made.insert(0, b)
+        v = tk.StringVar(value="")
+        ttk.Label(parent, textvariable=v, style="Muted.TLabel",
+                  wraplength=int(820 * SCALE)).pack(anchor="w",
+                                                    padx=(int(30 * SCALE), 8))
+        return (made[0] if len(made) == 1 else made), v
+
+    def _flow3_target(self):
+        s = (self.v_f3tgt.get() or "").strip()
+        if " / " not in s:
+            return None, None
+        p, d = s.split(" / ", 1)
+        return p.strip(), d.strip()
+
+    def _flow3_on_combo(self, _e=None):
+        p, d = self._flow3_target()
+        self._flow3_sync()
+
+    def _flow3_sync(self):
+        p, d = self._flow3_target()
+        has = bool(p and d)
+        self.b_f3sgnd.configure(state="normal" if has else "disabled")
+        try:
+            if isinstance(self.b_f3pri, list):
+                for b in self.b_f3pri:
+                    b.configure(state="normal" if has else "disabled")
+            else:
+                self.b_f3pri.configure(
+                    state="normal" if has else "disabled")
+        except Exception:
+            pass
+        if has:
+            self.v_f3info.set("目标设计：%s / %s" % (p, d))
+        else:
+            self.v_f3info.set("先确定目标设计（可沿用②页，也可自己读列表）")
+
+    def do_flow3_inherit(self):
+        p, d = self.flow.get("tgt_project"), self.flow.get("tgt_design")
+        if not (p and d):
+            self.v_f3info.set("②页还没有目标设计 —— 请点【读取设计列表】自己选")
+            return
+        want = "%s / %s" % (p, d)
+        vals = list(self.cb_f3tgt["values"])
+        if want not in vals:
+            vals.append(want)
+            self.cb_f3tgt["values"] = vals
+        self.v_f3tgt.set(want)
+        self._flow3_sync()
+
+    def do_flow3_list(self):
+        self.runner.start([self.pyaedt_py.get(), BACKEND, "projlist",
+                           "--port", GRPC_PORT], "flow3list")
+
+    def _flow3_parse_list(self):
+        d = self._last_json()
+        if d is None:
+            self.v_f3info.set("没取到设计列表（见日志）")
+            return
+        vals = []
+        for p in (d.get("projects") or []):
+            for x in (p.get("designs") or []):
+                vals.append("%s / %s" % (p.get("name"), x.get("name")))
+        self.cb_f3tgt["values"] = vals
+        # 若②页已有目标，顺手选上
+        tp, td = self.flow.get("tgt_project"), self.flow.get("tgt_design")
+        if tp and td and ("%s / %s" % (tp, td)) in vals:
+            self.v_f3tgt.set("%s / %s" % (tp, td))
+        self.v_f3info.set("读到 %d 个设计 —— 请在上面选目标设计" % len(vals))
+        self._flow3_sync()
+
+    def _flow3_run(self, args, tag):
+        self.runner.start([self.pyaedt_py.get(), BACKEND] + args
+                          + ["--port", GRPC_PORT], tag)
+
+    def do_flow3_sgnd(self):
+        p, d = self._flow3_target()
+        if not (p and d):
+            return
+        self.b_f3sgnd.configure(state="disabled")
+        self.v_f3sgnd.set("正在删除 SGND 前缀 copper…")
+        self._flow3_run(["flowsgnd", "--project", p, "--design", d,
+                         "--prefix", "SGND"], "flowsgnd")
+
+    def do_flow3_find(self):
+        p, d = self._flow3_target()
+        if not (p and d):
+            return
+        self.v_f3find.set("正在按选中实体查找同类体积…")
+        self._flow3_run(["flowfind", "--project", p, "--design", d,
+                         "--tol", "5"], "flowfind")
+
+    def do_flow3_sec(self):
+        p, d = self._flow3_target()
+        if not (p and d):
+            return
+        for b in (self.b_f3find if isinstance(self.b_f3find, list)
+                  else [self.b_f3find]):
+            b.configure(state="disabled")
+        self.v_f3find.set("正在开 section（按 Y 分组，可能需要 1~3 分钟）…")
+        self._flow3_run(["flowsection", "--project", p, "--design", d,
+                         "--ref", "@sel", "--tol", "5",
+                         "--offset", (self.v_f3off.get().strip() or "auto")],
+                        "flowsection")
+
+    def do_flow3_ct(self):
+        p, d = self._flow3_target()
+        if not (p and d):
+            return
+        self.b_f3ct.configure(state="disabled")
+        self.v_f3ct.set("正在加 Coil Terminal 并按 X 归组…")
+        self._flow3_run(["flowct", "--project", p, "--design", d,
+                         "--cond", "1"], "flowct")
+
+    def do_f3_pri(self):
+        p, d = self._flow3_target()
+        if not (p and d):
+            self.v_f3pri.set("先在上面选好目标设计")
+            return
+        if isinstance(self.b_f3pri, list):
+            for b in self.b_f3pri:
+                b.configure(state="disabled")
+        else:
+            self.b_f3pri.configure(state="disabled")
+        self.v_f3pri.set("正在执行原边全流程（split -> sweep -> subtract -> "
+                         "separate -> 材质 -> section -> 端子 -> 归组）…")
+        self.log("▶ 开始原边全流程（对象取 AEDT 当前选中）", "info")
+        self._flow3_run(["priall", "--project", p, "--design", d,
+                         "--objs", "@sel", "--plane", "ZX",
+                         "--sect-plane", "XY", "--cond", "1",
+                         "--wpos", "WindingPri_A", "--wneg", "WindingPri_B"],
+                        "priall")
+
+    def _flow3_after(self, tag, code):
+        d = self._last_json() if code == 0 else None
+        if tag == "flow3list":
+            self._flow3_parse_list()
+        elif tag == "flowsgnd":
+            self.b_f3sgnd.configure(state="normal")
+            if d and d.get("ok"):
+                self.v_f3sgnd.set("✔ 已删除 %d 个 SGND copper，剩余 copper %d 个"
+                                  % (d.get("n", 0), d.get("left", 0)))
+                if isinstance(self.b_f3find, list):
+                    for b in self.b_f3find:
+                        b.configure(state="normal")
+                else:
+                    self.b_f3find.configure(state="normal")
+            else:
+                self.v_f3sgnd.set("✗ 删除失败（见日志）")
+        elif tag == "flowfind":
+            if d and d.get("ok"):
+                self.v_f3find.set("✔ 参照 %s 体积 %.4f mm3，同类 %d 个 —— "
+                                  "确认无误后点「按体积开 section」"
+                                  % (d.get("ref"), d.get("vol", 0),
+                                     d.get("n", 0)))
+            else:
+                self.v_f3find.set("✗ %s" % (d or {}).get("msg", "查找失败"))
+        elif tag == "flowsection":
+            if isinstance(self.b_f3find, list):
+                for b in self.b_f3find:
+                    b.configure(state="normal")
+            else:
+                self.b_f3find.configure(state="normal")
+            if d and d.get("ok"):
+                self.v_f3find.set("✔ 新开 %d 片 section（偏移 %.4f mm，%s），"
+                                  "全设计共 %d 片"
+                                  % (d.get("n_sec", 0), d.get("offset", 0),
+                                     d.get("how", "")[:22], d.get("n_all", 0)))
+                self.b_f3ct.configure(state="normal")
+            else:
+                self.v_f3find.set("✗ 开 section 失败（%s 组）"
+                                  % (d or {}).get("fails", "?"))
+        elif tag == "priall":
+            if isinstance(self.b_f3pri, list):
+                for b in self.b_f3pri:
+                    b.configure(state="normal")
+            else:
+                self.b_f3pri.configure(state="normal")
+            if d and d.get("ok"):
+                self.v_f3pri.set(
+                    "✔ 完成：%d 根铜柱 + %d 个 Coil Terminal（N=%s），半高 z=%.4f\n"
+                    "   归组：%s / %s" 
+                    % (d.get("n_tool", 0), len(d.get("terminals") or []),
+                       d.get("cond"), d.get("sect_z", 0),
+                       d.get("wpos"), d.get("wneg")))
+                self.log("✔ 原边全流程完成", "ok")
+            else:
+                self.v_f3pri.set("✗ 原边全流程失败：%s（详见日志）"
+                                % (d or {}).get("msg", "见日志"))
+        elif tag == "flowct":
+            self.b_f3ct.configure(state="normal")
+            if d and d.get("ok"):
+                self.v_f3ct.set("✔ 加 %d 个 Coil Terminal（N=%s）：X>0 %d 个 -> %s，"
+                                "X<0 %d 个 -> %s"
+                                % (d.get("n", 0), d.get("cond"),
+                                   d.get("n_pos", 0), d.get("wpos"),
+                                   d.get("n_neg", 0), d.get("wneg")))
+                self.log("✔ 第三页全部完成", "ok")
+            else:
+                self.v_f3ct.set("✗ 加端子失败（见日志）")
+        return True
 
     def apply_scan(self):
         """从日志里取最后一行 @@JSON@@ 解析。"""
@@ -4884,14 +6074,14 @@ class App:
         pre = self.v_prefix.get().strip() or "OhmicLoss_"
         if not messagebox.askyesno(
                 "确认", "将对以下 %d 个实体创建 %s<实体名> 场计算器变量：\n\n%s\n\n"
-                        "设计：%s / %s\n（不改几何、不动网格、不影响结果）"
+                        "设计：%s / %s\n（不改几何、不动网格、不影响结果；一次建完，日志里实时刷进度）"
                         % (len(objs), pre, ", ".join(objs[:12]) +
                            ("…" if len(objs) > 12 else ""),
                            self.state.get("project", "?"),
                            self.state.get("design", "?"))):
             return
         argv = [self.pyaedt_py.get(), BACKEND, "ohmic", "--port", GRPC_PORT,
-                "--objects", ",".join(objs), "--prefix", pre]
+                "--objects", _arg_or_file(objs, "ohmic"), "--prefix", pre]
         if not self.v_osave.get():
             argv.append("--no-save")
         self.runner.start(argv, tag="ohmic")
@@ -4940,7 +6130,7 @@ class App:
                    plane, rep, _sel)):
             return
         argv = [self.pyaedt_py.get(), PIPELINE,
-                "--objects", ",".join(objs),
+                "--objects", _arg_or_file(objs, "current"),
                 "--plane", plane,
                 "--report", rep,
                 "--project", self.state.get("project", ""),
@@ -5063,7 +6253,7 @@ class App:
             self.log("电流柱状图：%d 个实体缺剖面 -> 先建 Non-model 剖面：%s"
                      % (len(need), ", ".join(need)))
             argv = [self.pyaedt_py.get(), PIPELINE,
-                    "--objects", ",".join(need),
+                    "--objects", _arg_or_file(need, "curbarsec"),
                     "--plane", self.v_plane.get(),
                     "--no-report", "--no-png",
                     "--project", self.state.get("project", ""),
@@ -5119,7 +6309,7 @@ class App:
             messagebox.showwarning("缺少剖面", "没有任何可计算的剖面，详见日志")
             return
         argv = [self.pyaedt_py.get(), BACKEND, "irms",
-                "--items", ",".join(items),
+                "--items", _arg_or_file(items, "irms"),
                 "--project", self.state.get("project", ""),
                 "--design", self.state.get("design", ""),
                 "--port", GRPC_PORT]
@@ -5358,14 +6548,16 @@ def main():
     # 窗口/任务栏图标：优先用打包内嵌资源，其次 exe 同目录（见 _find_icon）
     _ico = _find_icon()
     if _ico:
+        # 2026-11-28 实测：只写 default= **不会**给当前窗口挂图标
+        # （WM_GETICON 三个全 0）。必须先 plain，再 default= 让 Toplevel 继承。
         try:
-            # default= 让后续 Toplevel（损耗柱状图等）继承同一图标
+            root.iconbitmap(_ico)
+        except Exception:
+            pass
+        try:
             root.iconbitmap(default=_ico)
         except Exception:
-            try:
-                root.iconbitmap(_ico)
-            except Exception:
-                pass
+            pass
     else:
         # 兜底：连 ico 都找不到时，用 PIL 把内嵌 PNG 图标设为窗口图标
         try:

@@ -1,0 +1,515 @@
+/* 应用级样式 —— 全部基于 oink-ui 令牌，与 Altium Clearance Guard 完全一致的视觉体系，随明暗主题自动跟随。 */
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--ok-font);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ------------------------------------------------------------- 顶栏 */
+.appbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.appbar__title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.appbar__sub {
+  font-size: 12px;
+  color: var(--ok-text-3);
+  white-space: nowrap;
+}
+
+.appbar__spacer {
+  flex: 1 1 auto;
+}
+
+/* --------------------------------------------------------- 工具条 */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.toolbar__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.toolbar__label {
+  font-size: 12px;
+  color: var(--ok-text-3);
+  white-space: nowrap;
+}
+
+.toolbar__split {
+  width: 1px;
+  height: 22px;
+  background: var(--ok-line);
+  margin: 0 4px;
+}
+
+.toolbar__grow {
+  flex: 1 1 auto;
+}
+
+/* --------------------------------------------------------- 统计条 */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 10px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-r-2);
+  corner-shape: var(--ok-corner);
+  --ok-shape: var(--ok-corner);
+  background: var(--ok-surface);
+  min-width: 0;
+}
+
+.metric__label {
+  font-size: 11.5px;
+  color: var(--ok-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metric__value {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(15px, calc(13px + 0.2vw), 18px);
+  font-weight: 700;
+  font-family: var(--ok-font-display);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metric[data-tone='ok'] .metric__value {
+  color: var(--ok-success);
+}
+
+.metric[data-tone='warn'] .metric__value {
+  color: var(--ok-warning);
+}
+
+.metric[data-tone='danger'] .metric__value {
+  color: var(--ok-danger);
+}
+
+.metric[data-tone='accent'] .metric__value {
+  color: var(--ok-accent-text);
+}
+
+/* ------------------------------------------------------------ 状态栏 */
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  color: var(--ok-text-2);
+  background: var(--ok-surface);
+  border-top: 1px solid var(--ok-line);
+}
+
+.statusbar__dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ok-r-full);
+  background: var(--ok-accent);
+}
+
+.statusbar--error .statusbar__dot {
+  background: var(--ok-danger);
+}
+
+.statusbar--busy .statusbar__dot {
+  background: var(--ok-warning);
+  animation: mp-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes mp-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.statusbar__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusbar__spacer {
+  flex: 1 1 auto;
+}
+
+.statusbar__task {
+  font-variant-numeric: tabular-nums;
+  color: var(--ok-text-3);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------- 日志控制台 */
+.log {
+  margin: 0;
+  padding: 10px 12px;
+  height: clamp(160px, 26vh, 360px);
+  overflow: auto;
+  font-family: var(--ok-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ok-text-2);
+  background: var(--ok-well);
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-r-2);
+  corner-shape: var(--ok-corner);
+  --ok-shape: var(--ok-corner);
+}
+
+.log-line {
+  display: flex;
+  gap: 8px;
+}
+
+.log-line__ts {
+  flex: 0 0 auto;
+  color: var(--ok-text-3);
+  user-select: none;
+}
+
+.log-line--info .log-line__text {
+  color: var(--ok-accent-text);
+  font-weight: 500;
+}
+
+.log-line--ok .log-line__text {
+  color: var(--ok-success);
+}
+
+.log-line--err .log-line__text {
+  color: var(--ok-danger);
+}
+
+/* ------------------------------------------------------- 双列穿梭栈 StackPanel */
+.stack-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+@media (max-width: 920px) {
+  .stack-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stack-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-r-2);
+  corner-shape: var(--ok-corner);
+  --ok-shape: var(--ok-corner);
+  background: var(--ok-surface);
+  min-width: 0;
+}
+
+.stack-pane__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stack-pane__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ok-text);
+}
+
+.stack-list {
+  height: 270px;
+  overflow: auto;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-r-1);
+  background: var(--ok-well);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stack-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: var(--ok-r-1);
+  font-family: var(--ok-font-mono);
+  font-size: 12.5px;
+  color: var(--ok-text);
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.stack-item:hover {
+  background: var(--ok-hover);
+}
+
+.stack-item--sel {
+  background: var(--ok-accent-soft);
+  border-color: var(--ok-accent);
+  color: var(--ok-accent-text);
+}
+
+.stack-item__meta {
+  font-size: 11px;
+  color: var(--ok-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stack-mid {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+@media (max-width: 920px) {
+  .stack-mid {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+/* ------------------------------------------------------- PCB 流程步骤卡 */
+.flow-step {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-r-2);
+  corner-shape: var(--ok-corner);
+  --ok-shape: var(--ok-corner);
+  background: var(--ok-surface);
+}
+
+.flow-step__left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.flow-step__num {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--ok-r-full);
+  background: var(--ok-accent-soft);
+  color: var(--ok-accent-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.flow-step__title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ok-text);
+  line-height: 1.45;
+}
+
+.flow-step__msg {
+  font-size: 12px;
+  color: var(--ok-text-2);
+  margin-top: 3px;
+  line-height: 1.45;
+}
+
+.flow-step__msg--ok {
+  color: var(--ok-success);
+}
+
+.flow-step__msg--err {
+  color: var(--ok-danger);
+}
+
+.flow-step__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* ------------------------------------------------------- 求解点树 */
+.sp-tree {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-r-2);
+  background: var(--ok-well);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12.5px;
+}
+
+.sp-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--ok-r-1);
+  cursor: pointer;
+  user-select: none;
+}
+
+.sp-node:hover {
+  background: var(--ok-hover);
+}
+
+.sp-node--active {
+  background: var(--ok-accent-soft);
+  color: var(--ok-accent-text);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------- 柱状图画布 */
+.chart-wrap {
+  width: 100%;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-r-2);
+  corner-shape: var(--ok-corner);
+  --ok-shape: var(--ok-corner);
+  background: var(--ok-surface);
+  overflow: hidden;
+}
+
+.chart-wrap canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ------------------------------------------------------- 通用布局 */
+.mp-mono {
+  font-family: var(--ok-font-mono);
+  font-size: 12.5px;
+}
+
+.mp-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hint {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ok-text-2);
+}
+
+.stack-gap {
+  height: 4px;
+}
+
+.pg-col {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 0.9vw, 18px);
+  min-width: 0;
+}
+
+.pg-grid--2 {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1.4fr);
+  gap: clamp(12px, 0.9vw, 18px);
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.pg-grid--3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(12px, 0.9vw, 16px);
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 1120px) {
+  .pg-grid--2,
+  .pg-grid--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mp-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ok-text-2);
+  white-space: nowrap;
+}
+
+.ok-page-header__title {
+  font-size: clamp(18px, calc(14px + 0.36vw), 26px);
+}
+
+.ok-table table {
+  font-size: clamp(12.5px, calc(12px + 0.1vw), 14px);
+}
+
+.ok-table th {
+  font-size: clamp(11px, calc(10.4px + 0.08vw), 12.5px);
+}

@@ -95,21 +95,65 @@ def exprs(oFR):
         return []
 
 
-def x_span(m3d, n):
+def _sheet_objs(ed):
+    """轻量枚举片体/非模型组（仅 2 次 COM 调用，取代 6 次全组 obj_map）。"""
+    out = set()
+    for g in ("Sheets", "Non Model", "Unclassified"):
+        try:
+            for x in ed.GetObjectsInGroup(g):
+                out.add(str(x))
+        except Exception:
+            pass
+    return out
+
+
+def bbox_of(ed, n, m3d=None):
+    """优先直调 ed.GetObjectBoundingBox(n)（避免 PyAEDT modeler[n] 全表刷新）。"""
+    if ed is not None:
+        try:
+            return [float(v) for v in ed.GetObjectBoundingBox(n)]
+        except Exception:
+            pass
+    if m3d is not None:
+        try:
+            return [float(v) for v in m3d.modeler[n].bounding_box]
+        except Exception:
+            pass
+    return None
+
+
+def drop_vars_batch(des, oFR, names):
+    """一次数组调用批量删除多个命名表达式；残留项自动回退逐条删。"""
+    names = [n for n in names if n]
+    if not names:
+        return [], []
     try:
-        b = [float(v) for v in m3d.modeler[n].bounding_box]
-        return b[3] - b[0]
+        oFR.DeleteNamedExpr(list(names))
     except Exception:
-        return -1.0
+        pass
+    now = set(e.split("=")[0].strip() for e in exprs(oFR))
+    rem = [n for n in names if n in now]
+    fail = []
+    for n in rem:
+        ok, _msg = drop_var(des, oFR, n)
+        if not ok:
+            fail.append(n)
+    if rem:
+        now = set(e.split("=")[0].strip() for e in exprs(oFR))
+    ok_list = [n for n in names if n not in now]
+    fail_list = [n for n in names if n in now]
+    return ok_list, fail_list
 
 
-def span_of(m3d, n, axis):
+def x_span(m3d, n, ed=None):
+    b = bbox_of(ed if ed is not None else getattr(getattr(m3d, "modeler", None), "oeditor", None), n, m3d)
+    return (b[3] - b[0]) if b else -1.0
+
+
+def span_of(m3d, n, axis, ed=None):
     """指定轴（0=X 1=Y 2=Z）上的包围盒跨度，用于挑'最大的那片'。"""
-    try:
-        b = [float(v) for v in m3d.modeler[n].bounding_box]
-        return b[axis + 3] - b[axis]
-    except Exception:
-        return -1.0
+    b = bbox_of(ed if ed is not None else getattr(getattr(m3d, "modeler", None), "oeditor", None), n, m3d)
+    return (b[axis + 3] - b[axis]) if b else -1.0
 
 
 def snap_results(proj, dname):
@@ -166,19 +210,29 @@ def backup(proj):
 
 
 def do_one(m3d, ed, oFR, obj, plane, varname, dry, span_axis=None,
-           discard="delete"):
+           discard="delete", known_exprs=None, known_objs=None,
+           known_sheets=None, skip_calc=False):
     # 0. 变量已存在？
-    exist = [e.split("=")[0].strip() for e in exprs(oFR)]
+    if known_exprs is not None:
+        exist = known_exprs
+    else:
+        exist = set(e.split("=")[0].strip() for e in exprs(oFR))
     if varname in exist:
         return None, None, "变量 %s 已存在，跳过（先加 --drop-vars）" % varname
 
-    before = obj_map(ed)
-    if obj not in before:
-        return False, None, "物体不存在: %s" % obj
+    if known_objs is not None:
+        if obj not in known_objs:
+            return False, None, "物体不存在: %s" % obj
+    else:
+        before_all = obj_map(ed)
+        if obj not in before_all:
+            return False, None, "物体不存在: %s" % obj
 
     if dry:
         return None, None, "[dry-run] 会在当前坐标系下对 %s 剖 %s 面并建 %s" % (
             obj, plane, varname)
+
+    before_sh = set(known_sheets) if known_sheets is not None else _sheet_objs(ed)
 
     # 1. 建剖面（NonModel）
     try:
@@ -190,8 +244,8 @@ def do_one(m3d, ed, oFR, obj, plane, varname, dry, span_axis=None,
     except Exception as e:
         return False, None, "Section 失败: %s" % str(e)[:130]
 
-    after = obj_map(ed)
-    new = sorted(set(after) - set(before))
+    after_sh = _sheet_objs(ed)
+    new = sorted(after_sh - before_sh)
     if not new:
         return False, None, "未产生新物体（剖切面与该实体无交集）"
     bad = [n for n in new if model_flag(ed, n) != "false"]
@@ -209,44 +263,70 @@ def do_one(m3d, ed, oFR, obj, plane, varname, dry, span_axis=None,
     except Exception as e:
         sep_note = "SeparateBody 提示: %s" % str(e)[:90]
 
-    after2 = obj_map(ed)
-    pieces = sorted(set(after2) - set(before))
+    after_sh2 = _sheet_objs(ed)
+    pieces = sorted(after_sh2 - before_sh)
+    if not pieces:
+        pieces = list(new)
     bad = [n for n in pieces if model_flag(ed, n) != "false"]
     if bad:
         return False, None, "分离后不是 Non-model: %s —— 已中止" % bad
 
-    # 3. 保留面内跨度最大的一片（判据轴由剖切面决定，可用 --span-axis 覆盖）
+    # 3. 保留面内跨度最大的一片（每片只取 1 次 bbox，取代旧版 4 次 modeler[n].bounding_box）
     axis = PLANE_INFO[plane]["axis"] if span_axis is None else span_axis
-    scored = sorted(((span_of(m3d, n, axis), n) for n in pieces), reverse=True)
+    bboxes = {}
+    scored = []
+    for n in pieces:
+        b = bbox_of(ed, n, m3d)
+        bboxes[n] = b
+        sp = (b[axis + 3] - b[axis]) if b else -1.0
+        scored.append((sp, n))
+    scored.sort(reverse=True)
     keep = scored[0][1]
     info = []
     for s, n in scored:
-        bb = [round(float(v), 4) for v in m3d.modeler[n].bounding_box]
+        b = bboxes.get(n)
+        bb = [round(v, 4) for v in b] if b else []
         info.append("      片 %-38s %s跨=%.4f bbox=%s%s"
                     % (n, AXIS_NAME[axis], s, bb,
                        "   <== 保留" if n == keep else ""))
-    for n in pieces:
-        if n != keep:
-            if discard == "rename":
-                new = "OLD_DROP_" + n
-                ok, msg = rename(ed, n, new)
+    discards = [n for n in pieces if n != keep]
+    if discards:
+        if discard == "rename":
+            for n in discards:
+                newn = "OLD_DROP_" + n
+                ok, msg = rename(ed, n, newn)
                 print("      [弃片改名] %s -> %s %s"
-                      % (n, new, "OK" if ok else "失败: " + msg))
-                continue
+                      % (n, newn, "OK" if ok else "失败: " + msg))
+                if ok and known_sheets is not None:
+                    known_sheets.add(newn)
+        else:
             try:
-                ed.Delete(["NAME:Selections", "Selections:=", n])
+                ed.Delete(["NAME:Selections", "Selections:=", ",".join(discards)])
             except Exception as e:
-                print("      [警告] 删除 %s 失败: %s" % (n, str(e)[:90]))
+                print("      [警告] 批量删除弃片失败，回退逐片删: %s" % str(e)[:90])
+                for n in discards:
+                    try:
+                        ed.Delete(["NAME:Selections", "Selections:=", n])
+                    except Exception as e2:
+                        print("      [警告] 删除 %s 失败: %s" % (n, str(e2)[:90]))
+    if known_sheets is not None:
+        known_sheets.add(keep)
 
     if sep_note:
         print("      %s" % sep_note)
     for line in info:
         print(line)
 
-    # 空几何检测（判据轴或另一条面内轴都退化了才算空）
+    # 空几何检测（直接复用已缓存的 keep bbox，零额外 COM 调用）
     other = 2 if axis != 2 else 1          # 面内的第二条轴
-    if span_of(m3d, keep, axis) <= 0.001 and span_of(m3d, keep, other) <= 0.001:
+    kb = bboxes.get(keep)
+    s_ax = (kb[axis + 3] - kb[axis]) if kb else -1.0
+    s_ot = (kb[other + 3] - kb[other]) if kb else -1.0
+    if s_ax <= 0.001 and s_ot <= 0.001:
         return False, keep, "剖出的片为空（bbox 退化），该位置无材料"
+
+    if skip_calc:
+        return True, keep, "SECTION_OK"
 
     # 4. 场计算器（标量分量 = 剖切面法向）
     scalar = PLANE_INFO[plane]["scalar"]
@@ -273,12 +353,14 @@ def do_one(m3d, ed, oFR, obj, plane, varname, dry, span_axis=None,
 
     got = None
     for e in exprs(oFR):
-        if e.startswith(varname):
+        if e.startswith(varname + " ") or e.startswith(varname + "="):
             got = e
     want = ("%s = Integrate(Surface(%s), AtPhase(%s(<Jx,Jy,Jz>), Phase))"
             % (varname, keep, scalar))
     if got != want:
         return False, keep, "表达式形式不符\n         得到: %s\n         应为: %s" % (got, want)
+    if known_exprs is not None:
+        known_exprs.add(varname)
     return True, keep, got
 
 
@@ -339,14 +421,11 @@ def main():
         baseline = obj_map(ed)
         print("物体总数: %d" % len(baseline))
 
-        # ---- 预处理：改名旧剖面 / 删旧变量 ----
+        # ---- 预处理：改名旧剖面 / 批量删旧变量 ----
         if args.rename_old or args.drop_vars:
             print("-" * 70)
-            for obj in objects:
-                num = obj.split("_")[-1]
-                varname = "I_sec_" + num
-
-                if args.rename_old:
+            if args.rename_old:
+                for obj in objects:
                     olds = sorted(n for n in baseline
                                   if n.startswith(obj + "_Section")
                                   and not n.startswith(OLD_PREFIX))
@@ -355,15 +434,21 @@ def main():
                         ok, msg = rename(ed, o, new)
                         print("  改名 %-34s -> %-38s %s"
                               % (o, new, "OK" if ok else "失败: " + msg))
-
-                if args.drop_vars:
-                    have = [e.split("=")[0].strip() for e in exprs(oFR)]
+            if args.drop_vars:
+                have = set(e.split("=")[0].strip() for e in exprs(oFR))
+                to_drop = []
+                for obj in objects:
+                    varname = "I_sec_" + obj.split("_")[-1]
                     if varname in have:
-                        ok, msg = drop_var(des, oFR, varname)
-                        print("  删变量 %-24s %s" % (varname, "OK " + msg if ok
-                                                     else "失败: " + msg))
+                        to_drop.append(varname)
                     else:
                         print("  删变量 %-24s 不存在，无需删" % varname)
+                if to_drop:
+                    ok_d, fail_d = drop_vars_batch(des, oFR, to_drop)
+                    for vn in ok_d:
+                        print("  删变量 %-24s OK (批量)" % vn)
+                    for vn in fail_d:
+                        print("  删变量 %-24s 失败" % vn)
             print("")
 
         baseline2 = obj_map(ed)
